@@ -40,3 +40,9 @@ test('no raw model name, fingerprint or bare /probe text on screen; weekly table
   for (const w of ['다른 무료 모델(', '(지문 ', '출처 접속 시험: <a', 'RESEARCH_URL 미설정', "'켜짐 ('+esc(d.sources.ai)"]) assert.ok(!js.includes(w), w);
   for (const w of ['월요일 아침에 찍어 둔 숫자예요', '원래 이름·오류 코드 보기', '전체 기간 숫자 보기', '배율만 다른 BTC 선물 계좌', 'details[data-k][open]']) assert.ok(js.includes(w), w);
 });
+
+test('follow-up: no doubled "서버" in error words; only the newest overheat run says "지금"', () => {
+  assert.equal(helpers.errText('NEWS_HTTP_503'), '뉴스 서버 일시 장애(503)');
+  assert.ok(!/서버 [^(]*서버/.test(helpers.errText('KRX_HTTP_500')));
+  assert.ok(js.includes("(isNow?'지금':'이 묶음 끝')"));
+});
