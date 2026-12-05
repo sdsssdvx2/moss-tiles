@@ -13,6 +13,7 @@ import { marketSignalsView } from './jobs/market-signals.js';
 import { membersView } from './core/members.js';
 import { criteriaView } from './core/criteria.js';
 import { familySignalDetail } from './strategies/family.js';
+import { withNextCheck } from './core/decision.js';
 
 const r4 = (x) => Math.round(x * 10000) / 10000;
 
@@ -127,7 +128,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
       labTrials: labBt?.labTrials ?? null, luckSharpe: labBt?.luckSharpe ?? null,
       note: '과거 검증(보존 구간 포함)은 설계자가 이미 지나간 시기라 완전히 처음 보는 자료가 아님. 모의 기록만 진짜 처음 보는 자료.',
     },
-    decision: kv['decision:current'] || null,
+    decision: withNextCheck(kv['decision:current'] || null, now), // #F-022: '다음 점검'은 보여 주는 시각 기준
     members: membersView(kv['family:members']),
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),

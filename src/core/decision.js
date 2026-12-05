@@ -31,6 +31,29 @@ export function nextWeeklyCheck(now, w = PRINCIPLES.weeklyReport) {
   return base + 7 * DAY - KST;
 }
 
+/**
+ * 2026-12-05 (#F-022): '빨라도 언제쯤' 어림. 예전 식(필요 횟수 x 지난 날수 / 사고판 날수)은 첫 매수 1번만 있는 전략에서
+ * 거래 없는 날이 늘 때마다 날짜가 뒤로 밀렸다(11-23 '1월 17일' -> 11-30 '3월 20일', 같은 1/12). 첫 매수(시작일 진입)는 속도 계산에서 빼고,
+ * 그 뒤 사고판 날이 3번 미만이면 날짜를 내지 않고 이유만 쉬운 말로 준다(매월 조정 전략이면 12번에 1년 가까이 걸림).
+ * p = {startT, days, rebalances}. 반환 {at: unix|null, note: string|null}.
+ */
+export function earliestEstimate(p, minReb, now) {
+  const reb = p?.rebalances ?? 0, need = minReb - reb;
+  if (need <= 0) return { at: now, note: null };
+  const after = reb - 1; // 첫 진입을 뺀, 그 뒤 실제로 다시 사고판 날
+  if (after < 3 || !(p?.days > 0)) {
+    return { at: null, note: `실제로 사고판 날이 아직 ${reb}번뿐이라 ${minReb}번을 언제 채울지 어림하기 어려워요(달마다 한 번 사고파는 전략이면 1년 가까이 걸려요).` };
+  }
+  return { at: now + Math.ceil((need * p.days) / after) * DAY, note: null };
+}
+
+/** 주간 글·화면을 보여 주는 그 시각 기준으로 '다음 점검'을 다시 계산(결론은 그 전에 미리 계산돼 저장되므로 그대로 쓰면 보낸 날 자신이 찍힘). */
+export function withNextCheck(d, now, P = PRINCIPLES) {
+  if (!d) return d;
+  const next = nextWeeklyCheck(now, P.weeklyReport);
+  return { ...d, nextCheck: ymdK(next), nextCheckText: mdK(next) };
+}
+
 /** Why a strategy is not a candidate at all (null = it is a candidate type). */
 export function exclusion(f, P = PRINCIPLES) {
   if (f.benchmarkOnly) return '비교 기준선';
@@ -101,15 +124,14 @@ export function decide(facts, { now, prev = null, P = PRINCIPLES } = {}) {
   }
   const starts = facts.map((f) => f.paper?.startT).filter(Boolean);
   const freshDays = starts.length ? Math.max(1, Math.round((now - Math.min(...starts)) / DAY)) : 0;
-  const next = nextWeeklyCheck(now, P.weeklyReport);
+  // #F-022: 이 결론은 다음 월요일 08:40 글로 나갈 수 있으므로(전체 평가는 6시간마다), 하루 안에 오는 글 자리는 '다음'이 아님
+  const next = nextWeeklyCheck(now + DAY, P.weeklyReport);
   // closest candidate to passing (for a plain-language reason and an honest earliest date)
   const nearest = [...rows].sort((a, b) => b.passed - a.passed || (b.f.paper?.rebalances ?? 0) - (a.f.paper?.rebalances ?? 0))[0] || null;
-  let earliest = null;
+  let earliest = null, earliestNote = null;
   if (nearest && !nearest.ok && nearest.checks.find((c) => c.key === 'bt')?.ok) {
-    const p = nearest.f.paper;
-    const need = P.select.minRebalances - (p?.rebalances ?? 0);
-    if (need <= 0) earliest = now;
-    else if (p?.rebalances > 0 && p.days > 0) earliest = now + Math.ceil((need * p.days) / p.rebalances) * DAY;
+    const e = earliestEstimate(nearest.f.paper, P.select.minRebalances, now);
+    earliest = e.at; earliestNote = e.note;
   }
   const reasons = [];
   let headline, connect, verdict;
@@ -146,7 +168,7 @@ export function decide(facts, { now, prev = null, P = PRINCIPLES } = {}) {
   }
   return {
     at: now, verdict, headline, reasons, connect, disclaimer: DISCLAIMER,
-    nextCheck: ymdK(next), nextCheckText: mdK(next), earliest: earliest ? ymdK(earliest) : null, earliestText: earliest ? mdK(earliest) : null,
+    nextCheck: ymdK(next), nextCheckText: mdK(next), earliest: earliest ? ymdK(earliest) : null, earliestText: earliest ? mdK(earliest) : null, earliestNote,
     freshDays, passedCount: eligible.length, selected, book: P.book || 'safe',
     nearest: nearest ? { id: nearest.f.id, name: nearest.f.name, passed: nearest.passed, total: nearest.checks.length, paperRet: nearest.f.paper?.ret ?? null, paperMdd: nearest.f.paper?.mdd ?? null, rebalances: nearest.f.paper?.rebalances ?? 0 } : null,
     leveragePolicy: `레버리지: 원칙(손해 최소)에 따라 1배 고정. 낙폭 한도로 계산한 허용치는 참고로만 기록.`,
@@ -167,7 +189,7 @@ export function decide(facts, { now, prev = null, P = PRINCIPLES } = {}) {
 /** Short weekly Telegram text (plain words only, no jargon). */
 export function weeklyText(d) {
   const lines = [`📌 이번 주 결론: ${d.headline}`, ...d.reasons.map((r) => `· ${r}`), d.connect.text];
-  if (d.verdict === 'not_ready') lines.push(`다음 점검: ${d.nextCheckText}${d.earliestText ? ` (빨라도 ${d.earliestText}쯤)` : ''}`);
+  if (d.verdict === 'not_ready') lines.push(`다음 점검: ${d.nextCheckText}${d.earliestText ? ` (빨라도 ${d.earliestText}쯤)` : ''}`, ...(d.earliestNote ? [`· ${d.earliestNote}`] : []));
   for (const c of d.changes || []) lines.push(`· ${c.text}`);
   lines.push(`※ ${d.disclaimer} 지금은 가상 돈으로만 시험 중이에요.`);
   return lines.join('\n');
