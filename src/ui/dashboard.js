@@ -141,7 +141,7 @@ function hero(){const S=DATA.strategies.filter(s=>s.paper);const cand=DATA.strat
   if(T){const b=T.best,p=b.paper,d=RUNDAYS(p),n=p.fills||0,luck=d<30||n<10,nm=b.name.replace(/\s*\(.*\)$/,'');
     const lev=T.grp.length>1?'같은 판단에 배율만 다른 계좌 '+T.grp.length+'개를 한 묶음으로 봐요: '+T.grp.map(s=>esc((s.leverageCompare?s.leverageCompare+'배':s.dynamicLeverage?'자동 배수':(s.params&&s.params.leverage?s.params.leverage+'배':'')) || '-')+' '+pct(s.paper.ret)).join(' · '):'';
     top='<div class="k">지금 수익률이 가장 높은 모의 계좌</div><div class="v num"><span class="'+cls(p.ret)+'">'+pct(p.ret)+'</span> <span style="font-size:15px">· 가짜 돈 · '+d+'일 · 거래 '+n+'번'+(luck?' · 아직 운일 수 있음':'')+'</span></div><div class="meta"><b>'+esc(nm)+'</b></div>'+
-      '<div class="meta">가짜 돈 '+manw(p.initial)+'으로 '+day(p.startT).slice(5)+'부터 굴린 모의 계좌예요. 같은 기간 그냥 들고 있었으면 '+pct(p.benchRet)+(b.simulationOnly&&p.ret>0&&p.benchRet<0?' — 이 계좌는 선물로 값이 내리는 쪽에 걸어서 번 거예요':'')+'.</div>'+
+      '<div class="meta">가짜 돈 '+manw(p.initial)+'으로 '+day(p.startT).slice(5)+'부터 굴린 모의 계좌예요. 같은 기간 그냥 들고 있었으면 '+pct(p.benchRet)+(b.simulationOnly&&p.ret>0&&p.benchRet<0?' (선물 모의는 값이 내리는 쪽에도 걸 수 있어요)':'')+'.</div>'+
       (luck?'<div class="meta">거래가 '+n+'번, '+d+'일뿐이라 실력인지 운인지 아직 몰라요(30일·거래 10번은 넘어야 봐요).</div>':'')+
       (lev?'<div class="meta">'+lev+'</div>':'')+'<div class="meta">'+esc(untilLive(b))+'</div>'+
       '<div class="meta">※ 실제로 맡겼을 때의 수익이나 과거 최고 기록이 아니라, '+day(p.startT).slice(5)+'부터 가짜 돈으로 굴린 결과예요.</div>'}
@@ -154,8 +154,9 @@ function pace(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&s.s
 function statusCard(){const D=DATA.decision,M=((DATA.members||{}).members)||[],F=famSig();const L=[];
   const fam=M.map(m=>({m,s:famBook(m)})).filter(x=>x.s&&x.s.paper);const names=M.map(m=>esc(m.label)+' '+Math.round(m.budgetKrw/10000)+'만').join('·');
   if(fam.length&&fam.every(x=>!x.s.paper.fills&&!(x.s.positions||[]).length)){
-    const mom=x=>{const c=(x.checks||[]).find(k=>k.key==='mom');return c?esc(x.name.replace('KODEX ',''))+' '+pct(c.value):''};
-    L.push('<b>가족 가상 계좌('+names+' 원)가 그대로인 까닭</b>: 가족 규칙은 최근 60일 동안 2.5% 넘게 오른 지수만 사는데'+(F?', '+esc(famWhen(F))+' '+F.syms.map(mom).filter(Boolean).join(' · ')+'로 내리는 중':'')+'이라 아직 한 번도 산 적이 없어요(조건 5개는 [가족] 탭).')}
+    const why=x=>{const b=(x.checks||[]).filter(c=>!c.ok);return b.length?esc(x.name.replace('KODEX ',''))+' — '+b.map(c=>esc((FBAD[c.key]||pct)(c.value))).join(', '):''};
+    const ws=F?F.syms.map(why).filter(Boolean):[];
+    L.push('<b>가족 가상 계좌('+names+' 원)가 그대로인 까닭</b>: 가족 규칙은 사는 조건 5개(최근 오름세·덜 흔들림 등)가 모두 맞는 날에만 사는데, 아직 그런 날이 없어 한 번도 산 적이 없어요.'+(ws.length?' '+esc(famWhen(F))+' 안 맞는 조건: '+ws.join(' / ')+'.':'')+' (자세히는 [가족] 탭)')}
   else if(fam.length)L.push('<b>가족 가상 계좌</b>: '+fam.map(x=>esc(x.m.label)+' '+won(x.s.paper.equity)+' <span class="num '+cls(x.s.paper.ret)+'">'+pct(x.s.paper.ret)+'</span>').join(' · ')+' (정해진 가족 규칙대로 사고팔아요).');
   const nRun=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&s.stage!=='retired'&&!s.memberKey).length;
   if(D){const n=D.nearest;L.push('<b>실제 돈을 넣어도 된다고 판정된 전략: '+(D.passedCount||0)+'개</b> ('+nRun+'개를 가짜 돈으로 시험 중).'+(n?' 가장 가까운 후보는 '+esc(n.name.replace(/\s*\(.*\)$/,''))+' — 미리 정한 기준 '+n.passed+'/'+n.total+'개 통과, 실제로 사고판 날 '+(n.rebalances||0)+'/12번.':'')+' 다음 판정은 '+esc(D.nextCheckText)+' 아침'+(D.earliestText?', 빨라도 '+esc(D.earliestText)+'쯤':'')+'.'+(D.earliestNote?' '+esc(D.earliestNote):''))}
@@ -168,7 +169,7 @@ function realMoneyCard(){const ok=DATA.decision&&DATA.decision.verdict==='ready'
   return '<div class="card"><div class="name">실제 돈은 어디서 켜나요?</div>'+
   '<div class="reason"><b>지금: 꺼져 있어요.</b> 이 연구실에는 증권사·거래소로 주문을 보내는 기능이 아예 없어요(가짜 돈만).</div>'+
   '<div class="reason"><b>켜지는 조건</b>: 가짜 돈 계좌가 미리 정한 기준(처음 보는 자료에서 12번 이상 사고팔기, 같은 비율로 그냥 들고 있는 것보다 나음, 손실 한도 안 등)을 모두 넘어야 해요. 그러면 위 결론이 "연결해도 되는 단계"로 바뀌어요'+(ok?' — <b>지금 그 단계예요.</b>':' — 지금은 0개.')+'</div>'+
-  '<div class="reason"><b>그때 하는 일</b>: 본인이 실거래용 계좌를 열고 입금하면, 그 뒤에 주문 기능을 만들어 처음 2주는 주문서만 기록하고, 아주 적은 돈부터 시작해요. 켜는 자리는 그때 [가족] 탭에 생겨요(지금은 켤 곳이 없어요).</div></div>'}
+  '<div class="reason"><b>그때 하는 일</b>: 본인이 실거래용 계좌를 열고 입금하는 것이 곧 시작 신호예요(따로 묻지 않아요). 그 뒤 주문 기능을 만들어 처음 2주는 주문서만 기록하고, 아주 적은 돈부터 시작해요. 금액 한도는 [가족] 탭의 성향을 따라요. 지금은 켤 단추가 없어요.</div></div>'}
 function oldBotCard(){return '<div class="card"><div class="name">예전 주식봇(PC 화면)은요?</div><div class="reason">없앤 게 아니라 <b>PC에 꺼 둔 채 보관</b> 중이에요(예전 북마크 주소는 그 PC 프로그램을 켰을 때만 열려요). 그 화면의 <b>계좌 카드</b>와 <b>"왜 안 샀는지"</b>는 이 연구실 <a href="#" data-go="family">[가족] 탭</a>으로 옮겼어요 — 휴대폰에서도 보여요. 같은 사고파는 규칙을 그대로 옮겼고, 빠진 것은 실제 주문(증권사 연결)뿐이에요.</div></div>'}
 function conclusionCard(){const D=DATA.decision;if(!D)return '<div class="card" style="border:2px solid var(--brand)"><div class="name" style="font-size:17px">결론을 계산하는 중이에요.</div><div class="meta">6시간 안에 첫 자동 결정이 나와요. 실제 돈은 연결되어 있지 않아요.</div></div>';
   const ok=D.verdict==='ready';
