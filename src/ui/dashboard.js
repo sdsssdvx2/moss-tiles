@@ -127,20 +127,56 @@ function detail(s){
   if(s.checks.length)h+='<h3>승격 체크리스트</h3><ul class="checks">'+s.checks.map(c=>'<li><span class="ck '+(c.ok?'ok':'no')+'">'+(c.ok?'✓':'✗')+'</span>['+esc(c.group)+'] '+esc(c.text)+'</li>').join('')+'</ul>';
   if(s.bt){const b=s.bt,ho=b.holdout||{};h+='<h3>과거 검증(백테스트)</h3><table><tr><td>기간</td><td class="r">'+(b.range?esc(b.range):'-')+' ('+(b.years?b.years.toFixed(1):'-')+'년)</td></tr><tr><td>끝까지 안 본 구간 수익</td><td class="r num '+cls(ho.totalReturn)+'">'+pct(ho.totalReturn)+' (기준 '+pct(ho.bench?.totalReturn)+')</td></tr><tr><td>비용 2배일 때</td><td class="r num">'+pct(b.holdout2x?.totalReturn)+'</td></tr><tr><td>최대 낙폭</td><td class="r num">'+pabs(ho.mdd)+' (기준 '+pabs(ho.bench?.mdd)+')</td></tr><tr><td>샤프(위험 대비 수익)</td><td class="r num">'+(ho.sharpe??0).toFixed(2)+'</td></tr><tr><td>전체 거래 수</td><td class="r num">'+esc(b.totalTrades??'-')+'</td></tr><tr><td>시도 횟수 보정 실력 확률</td><td class="r num">'+(b.dsr!=null?Math.round(b.dsr*100)+'%':'-')+' (시도 '+esc(b.trials||s.trials)+'번)</td></tr>'+(ho.riskMatched?'<tr><td>위험 맞춤 기준(지수 '+pabs(ho.riskMatched.weight,0)+' + 나머지 '+(ho.riskMatched.cash==='bond'?'단기채권':'현금')+')</td><td class="r num">'+pct(ho.riskMatched.totalReturn)+' · 낙폭 '+pabs(ho.riskMatched.mdd)+' · 샤프 '+(ho.riskMatched.sharpe??0).toFixed(2)+'</td></tr>':'')+(b.dsrLab!=null?'<tr><td>연구실 전체 시도 '+esc(b.labTrials)+'개 기준 실력 확률</td><td class="r num">'+Math.round(b.dsrLab*100)+'% (운만으로 최고 샤프 ≈ '+esc(b.luckSharpe)+')</td></tr>':'')+'<tr><td>출처</td><td class="r">'+(b.source==='worker'?'워커 자체 재검증':'PC 정밀 검증')+'</td></tr></table>';if(b.curve)h+='<div class="legend"><span><i></i>백테스트</span><span><i class="b"></i>기준</span></div>'+chartReg(b.curve.map(p=>({t:p.t,e:p.e,b:p.b})),{h:150})}
   return h}
+// 2026-12-05 #F-023: '가장 잘하는 전략 24.8%'를 '맡겼으면 벌었을 돈'이나 '과거 최고 전략'으로 읽지 않게 —
+// 무엇의 숫자인지(가짜 돈 모의 계좌·며칠째·거래 몇 번), 같은 판단의 배율만 다른 계좌는 한 묶음, 표본이 적으면 '아직 운', 기준까지 남은 것.
+const RUNDAYS=p=>p&&p.startT?Math.max(0,Math.floor(((DATA.now||Date.now()/1000)-p.startT)/86400)):0;
+function topAccount(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&!s.sleeve&&!s.closed&&!s.memberKey&&s.stage!=='retired');if(!S.length)return null;
+  const best=S.slice().sort((a,b)=>b.paper.ret-a.paper.ret)[0];const grp=best.ruleGroup?DATA.strategies.filter(s=>s.paper&&s.ruleGroup===best.ruleGroup).sort((a,b)=>a.paper.ret-b.paper.ret):[best];
+  return {best,grp}}
+function untilLive(s){if(s.simulationOnly)return '이 계좌는 선물 시뮬레이션이라 실제 돈 연결 대상이 아니에요(비교용).';
+  const C=(DATA.decision&&DATA.decision.candidates||[]).find(c=>c.id===s.id);if(C)return '실제 돈 기준까지: 미리 정한 기준 '+C.passed+'/'+C.total+'개 통과 — 남은 것: '+C.checks.filter(k=>!k.ok).map(k=>k.text).slice(0,2).join(' · ');
+  return '실제 돈 기준까지: 과거 자료 검증부터 아직이에요.'}
 function hero(){const S=DATA.strategies.filter(s=>s.paper);const cand=DATA.strategies.filter(s=>s.stage==='live_candidate').length;const halted=DATA.strategies.filter(s=>s.stage==='halted').length;
-  const best=S.filter(s=>!s.benchmarkOnly&&!s.sleeve).sort((a,b)=>b.paper.ret-a.paper.ret)[0];
-  return '<div class="card"><div class="hero"><div><div class="k">운영 점검 통과(실력 증명 아님)</div><div class="v num">'+cand+'개</div></div><div><div class="k">가장 잘하는 전략</div><div class="v num '+cls(best?.paper.ret)+'">'+(best?pct(best.paper.ret):'-')+'</div><div class="meta">'+esc(best?.name||'')+'</div></div><div><div class="k">멈춘 전략</div><div class="v num">'+halted+'개</div></div></div></div>'}
+  const T=topAccount();let top='<div class="empty">아직 모의 계좌 기록이 없어요.</div>';
+  if(T){const b=T.best,p=b.paper,d=RUNDAYS(p),n=p.fills||0,luck=d<30||n<10,nm=b.name.replace(/\s*\(.*\)$/,'');
+    const lev=T.grp.length>1?'같은 판단에 배율만 다른 계좌 '+T.grp.length+'개를 한 묶음으로 봐요: '+T.grp.map(s=>esc((s.leverageCompare?s.leverageCompare+'배':s.dynamicLeverage?'자동 배수':(s.params&&s.params.leverage?s.params.leverage+'배':'')) || '-')+' '+pct(s.paper.ret)).join(' · '):'';
+    top='<div class="k">지금 수익률이 가장 높은 모의 계좌</div><div class="v num"><span class="'+cls(p.ret)+'">'+pct(p.ret)+'</span> <span style="font-size:15px">· 가짜 돈 · '+d+'일 · 거래 '+n+'번'+(luck?' · 아직 운일 수 있음':'')+'</span></div><div class="meta"><b>'+esc(nm)+'</b></div>'+
+      '<div class="meta">가짜 돈 '+manw(p.initial)+'으로 '+day(p.startT).slice(5)+'부터 굴린 모의 계좌예요. 같은 기간 그냥 들고 있었으면 '+pct(p.benchRet)+(b.simulationOnly&&p.ret>0&&p.benchRet<0?' — 이 계좌는 선물로 값이 내리는 쪽에 걸어서 번 거예요':'')+'.</div>'+
+      (luck?'<div class="meta">거래가 '+n+'번, '+d+'일뿐이라 실력인지 운인지 아직 몰라요(30일·거래 10번은 넘어야 봐요).</div>':'')+
+      (lev?'<div class="meta">'+lev+'</div>':'')+'<div class="meta">'+esc(untilLive(b))+'</div>'+
+      '<div class="meta">※ 실제로 맡겼을 때의 수익이나 과거 최고 기록이 아니라, '+day(p.startT).slice(5)+'부터 가짜 돈으로 굴린 결과예요.</div>'}
+  return '<div class="card"><div class="hero"><div style="grid-column:1/-1">'+top+'</div><div><div class="k">운영 점검 통과(실력 증명 아님)</div><div class="v num">'+cand+'개</div></div><div><div class="k">멈춘 전략</div><div class="v num">'+halted+'개</div></div></div></div>'}
 function pace(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&s.stage!=='retired');if(!S.length)return '';
   const days=m=>Math.max(0,...S.filter(s=>s.market===m&&s.timeframe==='1d').map(s=>(s.curve||[]).length));
   const idle=S.filter(s=>!(s.positions||[]).some(p=>p.sym!=='153130')).length;
   return '<div class="notice"><b>왜 숫자가 잘 안 바뀌나요?</b> 모의투자 시작 후 국내 '+days('krx')+'거래일 · 코인 '+days('crypto')+'일째입니다. 국내 일봉은 <b>다음 날 아침 8:40 무렵</b> 반영되고, ETF 추세 전략은 <b>매주 마지막 거래일에만</b> 판단합니다. 지금은 '+S.length+'개 중 <b>'+idle+'개가 현금·단기채권만</b> 들고 있습니다(하락장에서는 사지 않는 규칙). 모의 검증 통과에는 최소 20거래일과 <b>실제 조정(체결이 난 날) 12회 이상</b>이 필요합니다(주 1회 판단 전략은 보통 몇 달).</div>'}
+// 2026-12-05 #F-021: 맨 위에 지금 상태를 사람 말 세 줄로 + '실제 돈' 자리 + 옛 주식봇(PC)이 어디로 갔는지.
+function statusCard(){const D=DATA.decision,M=((DATA.members||{}).members)||[],F=famSig();const L=[];
+  const fam=M.map(m=>({m,s:famBook(m)})).filter(x=>x.s&&x.s.paper);const names=M.map(m=>esc(m.label)+' '+Math.round(m.budgetKrw/10000)+'만').join('·');
+  if(fam.length&&fam.every(x=>!x.s.paper.fills&&!(x.s.positions||[]).length)){
+    const mom=x=>{const c=(x.checks||[]).find(k=>k.key==='mom');return c?esc(x.name.replace('KODEX ',''))+' '+pct(c.value):''};
+    L.push('<b>가족 가상 계좌('+names+' 원)가 그대로인 까닭</b>: 가족 규칙은 최근 60일 동안 2.5% 넘게 오른 지수만 사는데'+(F?', '+esc(famWhen(F))+' '+F.syms.map(mom).filter(Boolean).join(' · ')+'로 내리는 중':'')+'이라 아직 한 번도 산 적이 없어요(조건 5개는 [가족] 탭).')}
+  else if(fam.length)L.push('<b>가족 가상 계좌</b>: '+fam.map(x=>esc(x.m.label)+' '+won(x.s.paper.equity)+' <span class="num '+cls(x.s.paper.ret)+'">'+pct(x.s.paper.ret)+'</span>').join(' · ')+' (정해진 가족 규칙대로 사고팔아요).');
+  const nRun=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&s.stage!=='retired'&&!s.memberKey).length;
+  if(D){const n=D.nearest;L.push('<b>실제 돈을 넣어도 된다고 판정된 전략: '+(D.passedCount||0)+'개</b> ('+nRun+'개를 가짜 돈으로 시험 중).'+(n?' 가장 가까운 후보는 '+esc(n.name.replace(/\s*\(.*\)$/,''))+' — 미리 정한 기준 '+n.passed+'/'+n.total+'개 통과, 실제로 사고판 날 '+(n.rebalances||0)+'/12번.':'')+' 다음 판정은 '+esc(D.nextCheckText)+' 아침'+(D.earliestText?', 빨라도 '+esc(D.earliestText)+'쯤':'')+'.'+(D.earliestNote?' '+esc(D.earliestNote):''))}
+  L.push('<b>그동안 매일 하는 일</b>: 10분마다 시세·뉴스를 모으고, 가짜 돈 계좌들이 하루 한 번(국내는 다음 날 아침 8:40쯤, 코인은 매일) 각자 규칙대로 사고팔고, 6시간마다 기준을 다시 재요. 월요일 아침 8:40엔 결론을 텔레그램으로 보내고, 일요일 새벽엔 새 후보 전략을 과거 자료로 검증해요.');
+  const one=D&&D.verdict==='ready'?'기준을 넘은 전략이 나왔어요. 아직은 모두 가짜 돈이에요.':'한 줄로: 지금은 모두 가짜 돈이고, 실제 돈을 넣을 단계는 아직 아니에요.';
+  return '<div class="card" style="border:2px solid var(--brand)"><div class="name" style="font-size:17px;margin-bottom:6px">지금 상태</div><div class="reason" style="font-weight:700;margin-bottom:4px">'+one+'</div><ul style="margin:0 0 0 18px;padding:0">'+L.map(x=>'<li class="reason" style="margin:4px 0">'+x+'</li>').join('')+'</ul>'+glossary()+'</div>'}
+function glossary(){const G=[['가짜 돈(모의)','실제 돈 없이 장부에만 적으며 사고파는 연습'],['ETF·KODEX·TR','여러 주식을 한 묶음으로 사고파는 상품 · KODEX는 상품 회사 이름 · TR은 배당을 다시 넣어 굴린다는 뜻'],['과거 검증(백테스트)','옛 시세에 규칙을 대 보고 결과를 재 보는 것'],['체결·거래','가짜 주문이 실제로 사고팔린 것(한 번 = 한 주문)'],['낙폭','가장 높았던 때보다 얼마나 내려갔는지'],['선물·레버리지(배)','값이 오르거나 내리는 쪽에 걸 수 있는 계약 · 2배면 오르내림이 두 배로(잃는 것도 두 배)'],['%p','퍼센트끼리의 차이(10%와 15%는 5%p)'],['샤프','흔들림에 비해 얼마나 꾸준히 벌었는지(클수록 좋음)'],['김프','국내 거래소 코인값이 해외보다 비싼 정도']];
+  return '<details style="margin-top:6px"><summary class="meta" style="cursor:pointer">낱말 풀이</summary>'+G.map(g=>'<div class="meta"><b>'+g[0]+'</b>: '+g[1]+'</div>').join('')+'</details>'}
+function realMoneyCard(){const ok=DATA.decision&&DATA.decision.verdict==='ready';
+  return '<div class="card"><div class="name">실제 돈은 어디서 켜나요?</div>'+
+  '<div class="reason"><b>지금: 꺼져 있어요.</b> 이 연구실에는 증권사·거래소로 주문을 보내는 기능이 아예 없어요(가짜 돈만).</div>'+
+  '<div class="reason"><b>켜지는 조건</b>: 가짜 돈 계좌가 미리 정한 기준(처음 보는 자료에서 12번 이상 사고팔기, 같은 비율로 그냥 들고 있는 것보다 나음, 손실 한도 안 등)을 모두 넘어야 해요. 그러면 위 결론이 "연결해도 되는 단계"로 바뀌어요'+(ok?' — <b>지금 그 단계예요.</b>':' — 지금은 0개.')+'</div>'+
+  '<div class="reason"><b>그때 하는 일</b>: 본인이 실거래용 계좌를 열고 입금하면, 그 뒤에 주문 기능을 만들어 처음 2주는 주문서만 기록하고, 아주 적은 돈부터 시작해요. 켜는 자리는 그때 [가족] 탭에 생겨요(지금은 켤 곳이 없어요).</div></div>'}
+function oldBotCard(){return '<div class="card"><div class="name">예전 주식봇(PC 화면)은요?</div><div class="reason">없앤 게 아니라 <b>PC에 꺼 둔 채 보관</b> 중이에요(예전 북마크 주소는 그 PC 프로그램을 켰을 때만 열려요). 그 화면의 <b>계좌 카드</b>와 <b>"왜 안 샀는지"</b>는 이 연구실 <a href="#" data-go="family">[가족] 탭</a>으로 옮겼어요 — 휴대폰에서도 보여요. 같은 사고파는 규칙을 그대로 옮겼고, 빠진 것은 실제 주문(증권사 연결)뿐이에요.</div></div>'}
 function conclusionCard(){const D=DATA.decision;if(!D)return '<div class="card" style="border:2px solid var(--brand)"><div class="name" style="font-size:17px">결론을 계산하는 중이에요.</div><div class="meta">6시간 안에 첫 자동 결정이 나와요. 실제 돈은 연결되어 있지 않아요.</div></div>';
   const ok=D.verdict==='ready';
   let h='<div class="card" style="border:2px solid '+(ok?'var(--ok)':'var(--brand)')+'"><div class="meta">AI 연구실의 결론 · '+kst(D.at)+'</div><div class="name" style="font-size:19px;margin:4px 0 8px">'+esc(D.headline)+'</div>';
   h+='<ul style="margin:0 0 8px 18px;padding:0">'+D.reasons.map(r=>'<li class="reason">'+esc(r)+'</li>').join('')+'</ul>';
   h+='<div class="notice" style="font-weight:700">'+esc(D.connect.text)+'</div>';
   h+=booksRow(D);
-  if(!ok)h+='<div class="meta">다음 점검: '+esc(D.nextCheckText)+(D.earliestText?' · 빨라도 '+esc(D.earliestText)+'쯤':'')+' (시스템이 매주 다시 계산해요)</div>';
+  if(!ok)h+='<div class="meta">다음 점검: '+esc(D.nextCheckText)+(D.earliestText?' · 빨라도 '+esc(D.earliestText)+'쯤':'')+' (시스템이 매주 다시 계산해요)'+(D.earliestNote?'<br>'+esc(D.earliestNote):'')+'</div>';
   h+='<div class="meta">※ '+esc(D.disclaimer)+' 지금은 가상 돈으로만 시험 중이에요.</div>';
   h+='<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">자세히: 미리 정한 기준과 숫자</summary>';
   h+='<h3>자동 결정 기준 (결과를 보기 전에 고정)</h3><ul class="checks">'+D.criteria.map(c=>'<li>· '+esc(c)+'</li>').join('')+'</ul><div class="meta">'+esc(D.leveragePolicy)+'</div>';
@@ -152,7 +188,7 @@ function conclusionCard(){const D=DATA.decision;if(!D)return '<div class="card" 
   h+='<div class="meta" style="margin-top:10px">궁금한 점은 물어보세요 (읽기 전용 · 아무것도 바뀌지 않아요)</div>'+askBox('top');
   return h+'</div>'}
 function bookLine(b){if(!b)return'-';if(b.selected&&b.selected.length)return '뽑힌 전략: '+b.selected.map(x=>esc(x.name.replace(/\s*\(.*\)$/,''))+' · '+(x.ownLeverage?'배수는 장부가 스스로 조절':x.leverage+'배')+(x.simOnly?' (시뮬레이션, 연결 대상 아님)':'')).join(', ');
-  const n=b.nearest;return '기준을 넘은 전략 '+b.passedCount+'개'+(n?' · 가장 가까운 후보: '+esc(n.name.replace(/\s*\(.*\)$/,''))+' ('+n.passed+'/'+n.total+' 통과, 가상 수익 '+pct(n.paperRet)+')':'')}
+  const n=b.nearest;const ns=n&&DATA.strategies.find(s=>s.id===n.id),np=ns&&ns.paper;return '기준을 넘은 전략 '+b.passedCount+'개'+(n?' · 가장 가까운 후보: '+esc(n.name.replace(/\s*\(.*\)$/,''))+' ('+n.passed+'/'+n.total+' 통과, 가짜 돈 모의 수익 '+pct(n.paperRet)+(np?' · '+RUNDAYS(np)+'일째 · 거래 '+(np.fills||0)+'번':'')+')':'')}
 function booksRow(D){const B=D.books;if(!B)return'';const rec=(D.recommend||{}).book;
   return '<div class="books"><div class="bk'+(rec==='safe'?' rec':'')+'"><div class="t">🛡️ 안전 장부 · 1배만'+(rec==='safe'?' · 지금 따르는 쪽':'')+'</div><div class="v">'+bookLine(B.safe)+'</div></div><div class="bk'+(rec==='growth'?' rec':'')+'"><div class="t">🚀 공격 장부 · 배수 자동 조절'+(rec==='growth'?' · 함께 써도 되는 단계':'')+'</div><div class="v">'+bookLine(B.growth)+'</div></div></div><div class="meta">두 장부 모두 가상 돈으로 계속 굴리고, 어느 쪽을 권할지는 숫자로 자동 선택해요. 기준 v'+(D.criteriaVersion||'-')+' · <a href="#" data-go="rules" style="color:var(--brand)">기준 보기</a></div>'}
 const QS=['왜 지금 안 사?','최근에 뭘 왜 샀어?','기준이 뭐야?','레버리지 왜 1배야?','공격 장부는 뭐야?','AI는 뭘 보고 판단해?','기준이 바뀌면 어떻게 돼?'];
@@ -251,7 +287,7 @@ function weeklyCard(){const W=DATA.weeklyScorecard||[];if(!W.length)return '<div
 function viewRank(){const sorted=[...DATA.strategies].sort((a,b)=>(STAGE_ORDER[a.stage]-STAGE_ORDER[b.stage])||((b.paper?.ret??-9)-(a.paper?.ret??-9)));
   const main=sorted.filter(s=>s.sleeve!=='aggressive'),agg=sorted.filter(s=>s.sleeve==='aggressive');
   const sl=DATA.sleeve||{};const sleeveHead='<div class="card" style="border:2px solid var(--bad)"><div class="row"><div class="grow"><div class="name">⚠️ 고위험(잃어도 되는 돈만) · 공격형 슬롯</div><div class="meta">슬롯 전체가 '+pabs(sl.maxTotalLoss??0.3,0)+' 잃으면 모두 멈추고 자동으로 다시 채우지 않습니다. 나중 실거래 한도 '+won(sl.budgetKrw)+'.</div></div><div class="num '+cls(sl.ret)+'" style="font-weight:800">'+pct(sl.ret)+'</div></div>'+(sl.stopped?'<div class="notice">⛔ '+esc(sl.stopped)+'</div>':'')+'</div>';
-  return conclusionCard()+famNow()+marketBar()+freshCard()+hero()+'<div class="notice">모든 숫자는 <b>가상 돈</b>(전략마다 따로 1,000만 원, 가족 장부는 '+esc(((DATA.members||{}).members||[]).map(m=>m.label+' '+Math.round(m.budgetKrw/10000)+'만').join('·')||'본인 10만·어머니 100만')+' 원)으로 한 모의투자입니다. 구성원·금액은 [가족] 탭에서 바꿀 수 있습니다. 실제 주문은 하지 않습니다. 카드를 누르면 자세한 내용(이유·보유·위험)이 보입니다.</div>'+pace()+aiCard()+main.map(stratCard).join('')+(agg.length?sleeveHead+agg.map(stratCard).join(''):'')+levCard()+weeklyCard()}
+  return statusCard()+realMoneyCard()+oldBotCard()+conclusionCard()+hero()+famNow()+marketBar()+freshCard()+'<div class="notice">모든 숫자는 <b>가상 돈</b>(전략마다 따로 1,000만 원, 가족 장부는 '+esc(((DATA.members||{}).members||[]).map(m=>m.label+' '+Math.round(m.budgetKrw/10000)+'만').join('·')||'본인 10만·어머니 100만')+' 원)으로 한 모의투자입니다. 구성원·금액은 [가족] 탭에서 바꿀 수 있습니다. 실제 주문은 하지 않습니다. 카드를 누르면 자세한 내용(이유·보유·위험)이 보입니다.</div>'+pace()+aiCard()+main.map(stratCard).join('')+(agg.length?sleeveHead+agg.map(stratCard).join(''):'')+levCard()+weeklyCard()}
 function viewLife(){const col=(stages)=>DATA.strategies.filter(s=>stages.includes(s.stage));const chip=s=>'<span class="chip">'+esc(s.name)+'<small>'+esc(s.label)+(s.paper?' · '+pct(s.paper.ret):'')+'</small></span>';
   let h='<div class="card"><h3 style="margin-top:0">전략 수명주기</h3><div class="pipe"><div class="lane"><div class="step">1단계</div><h4>백테스트</h4>'+col(['backtest','bt_failed']).map(chip).join('')+'</div><div class="lane"><div class="step">2단계</div><h4>모의 검증</h4>'+col(['paper']).map(chip).join('')+'</div><div class="lane"><div class="step">3단계</div><h4>운영 점검 통과</h4>'+(col(['live_candidate']).map(chip).join('')||'<div class="empty">아직 없음</div>')+'</div></div>';
   h+='<div class="returnlane"><h4 style="margin:0 0 6px;font-size:12.5px">⛔ 중단 → 모의 복귀</h4>'+(col(['halted']).map(chip).join('')||'<div class="empty">없음</div>')+'</div>';

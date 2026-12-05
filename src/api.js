@@ -107,7 +107,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
         cash: Math.round(st.cash), dd: r4(st.peak > 0 ? 1 - st.equity / st.peak : 0), fills: st.fills, halted: !!st.halted, haltReason: st.haltReason,
         startT: st.startT, lastT: run.last_t, startAfter: run.start_after, fees: Math.round((st.fees || 0) + (st.taxes || 0)), liquidations: st.liquidations || 0,
       } : null,
-      curve, fresh, positions: st ? positionsOf(st) : [], leverageCompare: s.leverageCompare || (s.id === 'btc_perp_sim_v1' ? 2 : null), aiSolo: !!s.aiSolo, noBacktest: !!s.noBacktest,
+      curve, fresh, positions: st ? positionsOf(st) : [], leverageCompare: s.leverageCompare || (s.id === 'btc_perp_sim_v1' ? 2 : null), ruleGroup: /^btc_perp_(sim|lev\d+|voltarget)_v1$/.test(s.id) ? 'btc_perp_trend' : null, // #F-023: 같은 BTC 선물 추세 판단의 배율만 다른 계좌 묶음 aiSolo: !!s.aiSolo, noBacktest: !!s.noBacktest,
       pending: (st?.kind === 'futures' ? (st.pending ? [st.pending] : []) : st?.pending || []).map((o) => ({ sym: o.sym, side: o.side, qty: o.qty, reason: o.reason })),
       recent: fills.filter((f) => f.run_id === `${s.id}:paper`).slice(0, 8).map(({ run_id, ...f }) => ({ ...f, name: symName(f.sym) })),
       bt: bt ? { holdout: bt.holdout || null, holdout2x: bt.holdout2x || null, wf: bt.wf || null, years: bt.years, dsr: bt.dsr, trials: bt.trials, totalTrades: bt.totalTrades, source: bt.source || 'local', range: bt.range || null, labTrials: bt.labTrials ?? null, dsrLab: bt.dsrLab ?? null, luckSharpe: bt.luckSharpe ?? null } : null,
