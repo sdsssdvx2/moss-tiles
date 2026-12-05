@@ -19,7 +19,7 @@ test('source ids and error codes read as words; unknown ones stay as they are', 
   assert.equal(helpers.srcName('something:new'), 'something:new');
   assert.equal(helpers.errText('KRX_HTTP_524'), 'KRX 서버 응답 시간 초과(524)');
   assert.equal(helpers.errText('binance:BINANCE_HTTP_403'), '바이낸스 서버 접속 거부(403)');
-  assert.equal(helpers.errText('UPBIT_RATE_LIMIT'), '요청이 너무 잦아 잠시 거절됨');
+  assert.equal(helpers.errText('UPBIT_RATE_LIMIT'), '업비트 요청이 너무 잦아 잠시 거절됨'); // 00:58 조언: 어느 거래소인지 붙임(이 세션에서 쓴 줄을 고침)
   assert.equal(helpers.errText('WEIRD_THING'), 'WEIRD_THING');
 });
 
@@ -48,5 +48,15 @@ test('follow-up: no doubled "서버" in error words; only the newest overheat ru
 });
 
 test('review follow-up: pass counts spelled out, why buy-and-hold numbers differ, what the allocation tab is for', () => {
-  for (const w of ["개 중 '+n.passed+'개 통과", '12번이 필요한데 지금', '계좌마다 시작한 날과 다루는 종목이 달라서', '과거 검증에서 시험해 본 규칙·변형 모두', '아직 기준을 넘은 전략이 없어서', '그래서 1단계에도 모의 수익이 보여요']) assert.ok(js.includes(w), w);
+  for (const w of ["개 중 '+n.passed+'개 통과", '12번이 필요한데 지금', '계좌마다 시작한 날과 비교 종목이 달라서', '과거 검증에서 시험해 본 규칙·변형 모두', '아직 기준을 넘은 전략이 없어서', '그래서 1단계에도 모의 수익이 보여요']) assert.ok(js.includes(w), w);
+});
+
+test('advisor follow-up: several reasons in one overheat line keep separate ranges; action text comes from the event', () => {
+  const on = (t, m) => ({ t, message: `🌡️ 코인 시장 신호(${m}) → 코인 전략 새 매수 보류` });
+  const off = (t) => ({ t, message: '🌡️ 코인 시장 과열·이상 신호 해제 → 새 매수량 원래대로' });
+  const out = helpers.logRuns([on(5, '김프(USDT 기준) +5.2%, 테더 김프 +4.2%'), off(4), on(3, '테더 김프 +4.1%')]);
+  assert.equal(out.length, 1);
+  assert.ok(js.includes("esc(act||'새 매수 줄임')"));
+  assert.ok(js.includes("m[1].split(/,\\s*/)"));
+  for (const w of ['📖 낱말 풀이', '흔히 말하는 김프', '가짜 돈 계좌 ', '전부는 [가족] 탭']) assert.ok(js.includes(w), w);
 });
