@@ -9,7 +9,7 @@ import { feedsTask } from './feeds.js';
 import { aiTask, aiDiscTask, aiNlTask } from './ai.js';
 import { marketSignalsTask } from './market-signals.js';
 import { researchPullTask } from './research-pull.js';
-import { weeklyDue, weeklyText, newCandidateLines } from '../core/decision.js';
+import { weeklyDue, weeklyText, newCandidateLines, withNextCheck } from '../core/decision.js';
 import { candidateById } from '../strategies/candidates.js';
 import { kvSetStmt, eventStmt, getRuns, lifecycleAll } from '../db/store.js';
 import { allStrategies } from '../strategies/index.js';
@@ -114,8 +114,9 @@ export function lifecyclePlan(kv, now, changed = []) {
 
 /** Monday 08:40 KST: one plain-language conclusion (no jargon) as a Telegram event. Cheap: kv only. */
 export async function weeklyDecisionTask(env, kv, now) {
-  const d = kv['decision:current'];
-  if (!d || !weeklyDue(now, kv['decision:weeklyAt'])) return false;
+  const d0 = kv['decision:current'];
+  if (!d0 || !weeklyDue(now, kv['decision:weeklyAt'])) return false;
+  const d = withNextCheck(d0, now); // 2026-12-05 #F-022: 미리 계산된 결론의 '다음 점검'은 보내는 날 자신(11-30 글 '다음 점검: 11월 30일')
   const lastWeekly = kv['decision:weeklyAt'] || 0;
   kv['decision:weeklyAt'] = now;
   const card = (kv['paper:weekly'] || []).slice(-1)[0];

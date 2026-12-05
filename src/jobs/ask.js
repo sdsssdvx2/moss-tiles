@@ -7,7 +7,7 @@ import { kvSetStmt } from '../db/store.js';
 import { aiConfigured, aiModels, textOf, AI_SYMBOLS } from './ai.js';
 import { criteriaView } from '../core/criteria.js';
 import { membersView } from '../core/members.js';
-import { DISCLAIMER } from '../core/decision.js';
+import { DISCLAIMER, withNextCheck } from '../core/decision.js';
 import { symName } from '../config.js';
 import { gatesFrom } from './lifecycle.js';
 import { allStrategies } from '../strategies/index.js';
@@ -110,7 +110,7 @@ export function cleanQuestion(q) {
 
 /** 답의 재료(사실 묶음). 모두 이미 저장된 값이고, 여기서 새로 계산·변경하는 것은 없다. */
 export async function askContext(env, kv, now) {
-  const d = kv['decision:current'] || null;
+  const d = withNextCheck(kv['decision:current'] || null, now); // #F-022
   const c = criteriaView(gatesFrom(env));
   const m = membersView(kv['family:members']);
   let ai = [];
@@ -137,7 +137,7 @@ export function factLines(ctx) {
     L.push(`지금 결론: ${d.headline}`);
     for (const r of d.reasons || []) L.push(`이유: ${r}`);
     L.push(d.connect?.text || '');
-    if (d.verdict !== 'ready') L.push(`다음 점검: ${d.nextCheckText}${d.earliestText ? `, 빨라도 ${d.earliestText}쯤` : ''}`);
+    if (d.verdict !== 'ready') L.push(`다음 점검: ${d.nextCheckText}${d.earliestText ? `, 빨라도 ${d.earliestText}쯤` : ''}${d.earliestNote ? ` (${d.earliestNote})` : ''}`);
     for (const k of ['safe', 'growth']) {
       const b = d.books?.[k];
       if (!b) continue;
@@ -192,7 +192,7 @@ export function ruleAnswer(q, ctx) {
   if (!hit.length || hit.includes('buy') || hit.includes('real')) {
     if (d) {
       out.push(d.headline, ...(d.reasons || []).map((r) => `· ${r}`), d.connect?.text || '');
-      if (d.verdict !== 'ready') out.push(`기준을 넘는 전략이 나오면 화면 맨 위 결론이 "연결해도 되는 단계"로 바뀌어요. 다음 점검은 ${d.nextCheckText}${d.earliestText ? ` (빨라도 ${d.earliestText}쯤)` : ''}예요.`);
+      if (d.verdict !== 'ready') out.push(`기준을 넘는 전략이 나오면 화면 맨 위 결론이 "연결해도 되는 단계"로 바뀌어요. 다음 점검은 ${d.nextCheckText}${d.earliestText ? ` (빨라도 ${d.earliestText}쯤)` : ''}예요.${d.earliestNote ? ` ${d.earliestNote}` : ''}`);
     } else out.push('아직 첫 자동 결정이 나오지 않았어요. 6시간 안에 나와요.');
     out.push('가상 장부들은 각자 규칙대로 이미 사고팔고 있어요. "안 산다"는 것은 실제 돈을 아직 연결하지 않는다는 뜻이에요.');
   }
