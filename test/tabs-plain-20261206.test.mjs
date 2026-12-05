@@ -46,3 +46,7 @@ test('follow-up: no doubled "서버" in error words; only the newest overheat ru
   assert.ok(!/서버 [^(]*서버/.test(helpers.errText('KRX_HTTP_500')));
   assert.ok(js.includes("(isNow?'지금':'이 묶음 끝')"));
 });
+
+test('review follow-up: pass counts spelled out, why buy-and-hold numbers differ, what the allocation tab is for', () => {
+  for (const w of ["개 중 '+n.passed+'개 통과", '12번이 필요한데 지금', '계좌마다 시작한 날과 다루는 종목이 달라서', '과거 검증에서 시험해 본 규칙·변형 모두', '아직 기준을 넘은 전략이 없어서', '그래서 1단계에도 모의 수익이 보여요']) assert.ok(js.includes(w), w);
+});
