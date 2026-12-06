@@ -166,6 +166,8 @@ test('webhook: before the login check, always 200; only the right secret + owner
   const before = sent.length;
   await handleTgHook(hook(msg(8, '아무 말')), env, null, kst('2026-12-07', '12:00'), fetcher);
   assert.equal(sent.length, before, 'unknown words get no answer');
+  await handleTgHook(hook(msg(3, '조용히')), env, null, kst('2026-12-07', '12:00'), fetcher); // after a quiet week Telegram may pick a LOWER random id
+  assert.equal(await style(), 'simple', 'a smaller new update_id is still handled');
   for (const s of sent) assert.ok(!JSON.stringify(s.body).includes('S3cret'), 'secret never sent');
   const all = await kvAll(env.DB);
   assert.deepEqual(Object.keys(all['notify:settings']).sort(), ['events', 'quiet', 'style', 'summaryDays', 'summaryTimes']);

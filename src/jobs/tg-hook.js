@@ -51,9 +51,11 @@ export async function handleTgHook(request, env, ctx, now = Math.floor(Date.now(
     const body = await request.json().catch(() => null);
     const msg = body?.message;
     if (!msg || String(msg.chat?.id) !== String(env.TELEGRAM_CHAT_ID) || msg.chat?.type !== 'private') return OK();
+    // 같은 update_id만 거름(최근 20개). '작다'로 거르면 안 됨 — 텔레그램은 일주일 넘게 조용하면 다음 번호를 무작위로 고름(Bot API Update 설명).
     const uid = Number(body.update_id);
-    if (!Number.isFinite(uid) || uid <= Number(hook.lastUpdate || 0)) return OK();
-    await env.DB.batch([kvSetStmt(env.DB, HOOK_KEY, { ...hook, lastUpdate: uid })]);
+    const seen = Array.isArray(hook.seen) ? hook.seen : [];
+    if (!Number.isFinite(uid) || seen.includes(uid)) return OK();
+    await env.DB.batch([kvSetStmt(env.DB, HOOK_KEY, { ...hook, lastUpdate: uid, seen: [...seen, uid].slice(-20) })]);
     const cmd = commandOf(msg.text);
     if (!cmd) return OK();
     const job = (async () => {
@@ -89,6 +91,6 @@ export async function setHook(env, on, origin, fetcher = fetch) {
   }
   const prev = await readHook(env);
   const secret = randomSecret();
-  await env.DB.batch([kvSetStmt(env.DB, HOOK_KEY, { secret, lastUpdate: Number(prev?.lastUpdate || 0) })]);
+  await env.DB.batch([kvSetStmt(env.DB, HOOK_KEY, { secret, lastUpdate: Number(prev?.lastUpdate || 0), seen: Array.isArray(prev?.seen) ? prev.seen : [] })]);
   return call('setWebhook', { url: `${origin}/tg/hook`, secret_token: secret, allowed_updates: ['message'], drop_pending_updates: true });
 }
