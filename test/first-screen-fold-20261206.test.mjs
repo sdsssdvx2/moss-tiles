@@ -95,3 +95,11 @@ test('counts(): one place counts accounts; distinct strategies ≠ failed-backte
   assert.equal(line, '가짜 돈 계좌 9개 = 전략 4개(배율만 다른 BTC 선물 계좌 3개를 1개로 셈 — 계좌로는 6개) + 가족 장부 1개 + 비교용 그냥 보유·적립 2개');
   assert.match(vm.runInContext('statusCard()', ctx), /4개 전략을 가짜 돈으로 시험 중 — 배율만 다른 BTC 선물 계좌 3개는 1개로 셈/);
 });
+
+test('reviewer follow-up: next-check date shown once, zero stage-3/halted counts hidden, coin signal title in plain words', () => {
+  const ctx = vmCtx();
+  assert.equal(vm.runInContext("mkPlain('새 매수 ×0.5')", ctx), '코인을 새로 살 때 평소의 ×0.5만');
+  assert.equal(vm.runInContext("mkPlain('새 매수 보류')", ctx), '코인 새로 사기 잠시 멈춤');
+  assert.ok(!js.includes('(시스템이 매주 다시 계산해요)'));
+  assert.ok(js.includes("(cand?'<div><div class=\"k\">3단계"));
+});
