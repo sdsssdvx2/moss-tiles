@@ -8,6 +8,11 @@ export const CATCH_UP_MIN = 60; // a slot may still go out this long after its s
 export const MAX_SUMMARY_TIMES = 4;
 export const MODES = ['instant', 'summary', 'off'];
 export const CATEGORIES = ['lifecycle', 'crypto', 'data'];
+// 2026-12-06 #F-024: 알림 방식. simple = 하루 '오늘 한 줄' + 주간 결론 + 고장·보안만, detail = 예전 그대로(장부별 숫자·모든 알림).
+// 코드 기본값은 예전 동작(detail) — 운영은 kv 'notify:settings'에 simple을 저장(봇에 '조용히'·'자세히' 한마디로 바꿈).
+export const STYLES = ['simple', 'detail'];
+// simple에서도 보내는 사건: 주간 결론, 연구실 자기 점검(고장), 보안. 나머지는 화면 [기록] 탭에만.
+export const SIMPLE_KINDS = Object.freeze(['decision_weekly', 'self_check', 'security']);
 
 // Defaults = previous behaviour: summary 08:40 KST every day; lifecycle + coin alerts sent immediately;
 // data problems only as a line in the daily summary; no quiet hours.
@@ -16,6 +21,7 @@ export const DEFAULTS = Object.freeze({
   summaryDays: 'daily', // 'daily' | 'weekdays'
   events: Object.freeze({ lifecycle: 'instant', crypto: 'instant', data: 'summary' }),
   quiet: Object.freeze({ enabled: false, start: '23:00', end: '07:00' }),
+  style: 'detail',
 });
 
 // Event kinds → category. Kinds not listed are never sent (fills, daily_loss, market_signal, ...).
@@ -53,6 +59,7 @@ export function parseSettings(raw) {
       start: toMin(q.start) !== null ? q.start : DEFAULTS.quiet.start,
       end: toMin(q.end) !== null ? q.end : DEFAULTS.quiet.end,
     },
+    style: STYLES.includes(o.style) ? o.style : DEFAULTS.style,
   };
   if (s.quiet.start === s.quiet.end) s.quiet.enabled = false;
   return s;
@@ -60,7 +67,7 @@ export function parseSettings(raw) {
 
 export class SettingsError extends Error {}
 /** Strict validation of the owner's form. Empty summaryTimes = no daily summary. */
-export function validateSettings(o) {
+export function validateSettings(o, keepStyle = null) {
   const fail = (m) => { throw new SettingsError(m); };
   if (!o || typeof o !== 'object') fail('알림 설정 형식이 올바르지 않습니다');
   if (!Array.isArray(o.summaryTimes)) fail('요약 시각 목록이 필요합니다');
@@ -74,7 +81,9 @@ export function validateSettings(o) {
   if (typeof q.enabled !== 'boolean') fail('방해 금지 켜기/끄기 값이 올바르지 않습니다');
   if (toMin(q.start) === null || toMin(q.end) === null) fail('방해 금지 시각은 10분 단위로 정하세요');
   if (q.enabled && q.start === q.end) fail('방해 금지 시작과 끝이 같습니다');
-  return { summaryTimes: times, summaryDays: o.summaryDays, events: Object.fromEntries(CATEGORIES.map((c) => [c, ev[c]])), quiet: { enabled: q.enabled, start: q.start, end: q.end } };
+  if (o.style !== undefined && !STYLES.includes(o.style)) fail('알림 방식(간단히/자세히)을 고르세요');
+  // style이 없는 옛 화면이 저장해도 지금 방식이 사라지지 않게: 없으면 keepStyle(저장된 값) → 없으면 simple
+  return { summaryTimes: times, summaryDays: o.summaryDays, events: Object.fromEntries(CATEGORIES.map((c) => [c, ev[c]])), quiet: { enabled: q.enabled, start: q.start, end: q.end }, style: STYLES.includes(o.style) ? o.style : (STYLES.includes(keepStyle) ? keepStyle : 'simple') };
 }
 
 /** Minute-of-day inside the quiet window [start, end)? Windows may wrap midnight. */
@@ -134,8 +143,14 @@ export function nextSummaries({ nowSec, settings: s, sent = {} }) {
 }
 
 /** What to do with one new event now: 'send' | 'queue' (next summary) | 'drop'. */
-export function eventRoute(kind, { nowSec, settings: s }) {
+export function eventRoute(kind, { nowSec, settings: s, strategyId = null }) {
   if (kind === 'security') return 'send'; // 2026-12-06 로그인 새 기기·잠금 알림: 알림 끔·조용한 시간과 상관없이 바로(auth-alert.js)
+  if (s.style === 'simple') {
+    // 가족 계좌가 손실 한도로 멈춘 것은 사용자가 보는 숫자라 보냄(12-06 레드팀). 연구 계좌 멈춤은 화면에만.
+    if (!SIMPLE_KINDS.includes(kind) && !(kind === 'halt' && /^family_/.test(String(strategyId || '')))) return 'drop';
+    if (inQuiet(kstNow(nowSec).min, s)) return s.summaryTimes.length ? 'queue' : 'hold';
+    return 'send';
+  }
   const cat = KIND_CATEGORY[kind];
   if (!cat) return 'drop';
   const mode = s.events[cat];

@@ -195,6 +195,19 @@ export function weeklyText(d) {
   return lines.join('\n');
 }
 
+/** 2026-12-06 #F-024: 알림 '간단히'일 때의 주간 글 — 결론 한 줄 · 까닭 한 줄 · 다음 점검 · 안내. 낱말 풀이 없이 읽히게. */
+export function shortWeeklyText(d) {
+  const passed = (d.reasons || []).map((r) => /기준을 통과한 전략: (\d+)개/.exec(r)).find(Boolean);
+  const why = d.verdict === 'not_ready'
+    ? (passed ? `미리 정한 기준을 넘은 전략이 아직 ${passed[1]}개예요.` : (d.reasons || [])[0] || '')
+    : (d.reasons || [])[0] || '';
+  const lines = [`📌 이번 주 결론: ${d.headline}`];
+  if (why) lines.push(`까닭: ${why}`);
+  if (d.verdict === 'not_ready' && d.nextCheckText) lines.push(`다음 점검: ${d.nextCheckText}`);
+  lines.push('※ 가짜 돈으로만 시험 중이에요. ' + (d.disclaimer || DISCLAIMER));
+  return lines.join('\n');
+}
+
 /** True when the weekly report slot (Monday 08:40 KST) has come since the last one. */
 export function weeklyDue(now, lastAt, P = PRINCIPLES) {
   const k = new Date((now + KST) * 1000);

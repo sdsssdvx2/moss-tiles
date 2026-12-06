@@ -54,7 +54,9 @@ export async function noteLogin(request, env, now = Math.floor(Date.now() / 1000
     } catch { /* 기억 못 해도 알림은 보냄 */ }
     const tag = known ? `전에 로그인한 적 있는 기기 종류·통신사(${known.n}번째)` : '처음 보는 기기 종류·통신사';
     const text = `🔐 연구실에 로그인했어요 — ${tag}: ${uaLabel(ua)} · ${placeOf(request)} · ${kstText(now)}. 본인이 아니면 관리자 비밀번호를 바꿔야 해요(바꾸면 모든 기기가 바로 끊겨요).`;
-    return await addSecurityEvent(env, now, text);
+    // 2026-12-06 #F-024 5③(메인): 본인 기기에서의 로그인은 알림 안 보냄 — '처음 보는 기기 종류+나라+통신망'일 때만 텔레그램.
+    // 아는 쪽은 [기록] 탭에 남기기만(notified=1로 넣어 보내지 않음). 한계: 같은 통신사·같은 종류 기기의 다른 사람은 조용함.
+    return await addSecurityEvent(env, now, text, known ? 1 : 0);
   } catch { return null; }
 }
 
@@ -70,7 +72,7 @@ export async function noteLockout(request, env, now = Math.floor(Date.now() / 10
   } catch { return null; }
 }
 
-async function addSecurityEvent(env, now, text) {
-  const row = await env.DB.prepare("INSERT INTO events (t, kind, strategy_id, message, notified) VALUES (?, 'security', NULL, ?, 0) RETURNING id").bind(now, text.slice(0, 500)).first();
+async function addSecurityEvent(env, now, text, notified = 0) {
+  const row = await env.DB.prepare("INSERT INTO events (t, kind, strategy_id, message, notified) VALUES (?, 'security', NULL, ?, ?) RETURNING id").bind(now, text.slice(0, 500), notified).first();
   return row ? { id: row.id, text } : null;
 }

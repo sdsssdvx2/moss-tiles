@@ -9,7 +9,8 @@ import { feedsTask } from './feeds.js';
 import { aiTask, aiDiscTask, aiNlTask } from './ai.js';
 import { marketSignalsTask } from './market-signals.js';
 import { researchPullTask } from './research-pull.js';
-import { weeklyDue, weeklyText, newCandidateLines, withNextCheck } from '../core/decision.js';
+import { weeklyDue, weeklyText, shortWeeklyText, newCandidateLines, withNextCheck } from '../core/decision.js';
+import { parseSettings } from '../core/notify-schedule.js';
 import { candidateById } from '../strategies/candidates.js';
 import { kvSetStmt, eventStmt, getRuns, lifecycleAll } from '../db/store.js';
 import { allStrategies } from '../strategies/index.js';
@@ -124,7 +125,9 @@ export async function weeklyDecisionTask(env, kv, now) {
   const inBody = new Set((d.changes || []).filter((c) => c.firstCandidate).map((c) => c.id)); // weeklyText가 이미 찍는 줄
   const fresh = newCandidateLines(kv['candidates:firstSelected'], lastWeekly, (id) => candidateById[id]?.name || id, inBody);
   const head = fresh.length ? `${weeklyText(d)}\n${fresh.join('\n')}` : weeklyText(d);
-  const message = extra.length ? `${head}\n\n${extra.join('\n')}` : head;
+  // 2026-12-06 #F-024: 알림 '간단히'면 짧은 글(자세한 것은 화면). '자세히'면 예전 글 그대로.
+  const message = parseSettings(kv['notify:settings']).style === 'simple' ? shortWeeklyText(d)
+    : extra.length ? `${head}\n\n${extra.join('\n')}` : head;
   await env.DB.batch([kvSetStmt(env.DB, 'decision:weeklyAt', now), eventStmt(env.DB, { t: now, kind: 'decision_weekly', strategy_id: null, message })]);
   return true;
 }
