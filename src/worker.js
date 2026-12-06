@@ -2,7 +2,8 @@
 import { tick, saveReads } from './jobs/tick.js';
 import { meteredDB } from './db/meter.js';
 import { lifecycleTask } from './jobs/lifecycle.js';
-import { sendTelegram, scheduledSummary, notifyStatus, saveNotifySettings, notifyTest, botInfo } from './jobs/notify.js';
+import { sendTelegram, scheduledSummary, notifyStatus, saveNotifySettings, notifyTest, botInfo, setTestMark } from './jobs/notify.js';
+import { handleTgHook, setHook } from './jobs/tg-hook.js';
 import { SettingsError } from './core/notify-schedule.js';
 import { exportSignals, overviewCached, buildOverviewCache, markOverviewDirty, dropOverviewCache } from './api.js';
 import { getSession, createSession, sessionCookie, clearCookie, checkPassword, loginAllowed, recordLogin, revokeSession, bearerOk } from './auth.js';
@@ -69,6 +70,8 @@ async function handle(request, env, ctx) {
     const token = await createSession(request, env);
     return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': sessionCookie(token), ...SEC_HEADERS } });
   }
+  // 2026-12-06 #F-024: 텔레그램 웹훅(봇 한마디). 쿠키가 없으니 로그인 검사보다 앞 — 비밀 헤더 + 주인 채팅 검사는 tg-hook.js 안. 늘 200.
+  if (p === '/tg/hook' && request.method === 'POST') return handleTgHook(request, env, ctx);
   // machine endpoints (Bearer)
   if (p === '/api/signals' && (bearerOk(request, env.EXPORT_TOKEN) || (await getSession(request, env)))) return json(await exportSignals(env));
   if (p === '/api/research-state' && bearerOk(request, env.IMPORT_TOKEN)) {
@@ -105,6 +108,18 @@ async function handle(request, env, ctx) {
     if (!body) return json({ error: 'JSON 본문이 필요합니다' }, 400);
     try { const settings = await saveNotifySettings(env, body.settings); return json({ ok: true, settings, status: await notifyStatus(env) }); }
     catch (e) { if (e instanceof SettingsError) return json({ error: e.message }, 400); throw e; }
+  }
+  // #F-024: 봇 한마디 받기 켜기/끄기(주인 세션만). 응답에 토큰·비밀·주소 없음.
+  if (p === '/api/notify/hook' && request.method === 'POST') {
+    const body = await jsonBody(request);
+    if (!body || typeof body.on !== 'boolean') return json({ error: 'on(true/false)이 필요합니다' }, 400);
+    return json(await setHook(env, body.on, url.origin));
+  }
+  // #F-024 ①: 시험하는 동안 나가는 봇 글 첫 줄에 '(시험)'(최대 30분, 0 = 끔). 켤 때마다 표시 없는 보안 알림 하나.
+  if (p === '/api/admin/test-mark' && request.method === 'POST') {
+    const body = await jsonBody(request);
+    if (!body) return json({ error: 'JSON 본문이 필요합니다' }, 400);
+    return json(await setTestMark(env, body.minutes));
   }
   if (p === '/api/notify/test' && request.method === 'POST') {
     const body = await jsonBody(request);
