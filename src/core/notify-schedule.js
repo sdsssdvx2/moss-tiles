@@ -135,6 +135,7 @@ export function nextSummaries({ nowSec, settings: s, sent = {} }) {
 
 /** What to do with one new event now: 'send' | 'queue' (next summary) | 'drop'. */
 export function eventRoute(kind, { nowSec, settings: s }) {
+  if (kind === 'security') return 'send'; // 2026-12-06 로그인 새 기기·잠금 알림: 알림 끔·조용한 시간과 상관없이 바로(auth-alert.js)
   const cat = KIND_CATEGORY[kind];
   if (!cat) return 'drop';
   const mode = s.events[cat];

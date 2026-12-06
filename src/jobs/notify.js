@@ -60,7 +60,8 @@ export async function notifyPending(env, { fetcher = fetch, max = 5, kv = null, 
     const route = eventRoute(e.kind, { nowSec: now, settings });
     if (route === 'drop') { done.push(e.id); continue; }
     if (route === 'hold') continue; // quiet hours and no summary: stays new, goes out after quiet hours
-    if (route === 'queue' || sent >= max) { (settings.summaryTimes.length ? queue : done).push(e.id); continue; }
+    // 2026-12-06: security(로그인 알림)는 한 틱 5건 한도에 안 묶임
+    if (route === 'queue' || (sent >= max && e.kind !== 'security')) { (settings.summaryTimes.length ? queue : done).push(e.id); continue; }
     let ok = false;
     try { ok = await sendTelegram(env, `[모의투자봇] ${e.message}`, fetcher); } catch { ok = false; }
     if (!ok) break; // Telegram down: leave this and later events for the next tick
