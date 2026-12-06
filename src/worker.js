@@ -9,6 +9,7 @@ import { getSession, createSession, sessionCookie, clearCookie, checkPassword, l
 import { byId, byId as staticById, variantStrategies, MAX_ACTIVE_VARIANTS, allStrategies } from './strategies/index.js';
 import { runUpsertStmt, equityStmts, fillStmts, backtestStmt, kvAll, kvSetStmt } from './db/store.js';
 import { dashboardHtml, loginHtml } from './ui/dashboard.js';
+import { noteLogin, noteLockout } from './auth-alert.js';
 import { probeSources } from './jobs/market-signals.js';
 import { importResearch } from './jobs/research-import.js';
 import { loadHealth, heartbeatStmts } from './jobs/health.js';
@@ -58,8 +59,13 @@ async function handle(request, env, ctx) {
     if (!(await loginAllowed(request, env))) return html(loginHtml('로그인 시도가 너무 많습니다. 30분 뒤에 다시 시도하세요.'), 429);
     const form = await request.formData().catch(() => null);
     const ok = await checkPassword(env, form?.get('password'));
-    await recordLogin(request, env, ok);
-    if (!ok) return html(loginHtml('비밀번호가 맞지 않습니다.'), 401);
+    const rl = await recordLogin(request, env, ok);
+    if (!ok) {
+      // 2026-12-06 접속 통제: 이 실패로 잠금이 막 걸렸으면 알림(30분에 한 번까지). 알림 쪽 실패는 응답에 안 번짐.
+      if (rl?.justBlocked) await noteLockout(request, env);
+      return html(loginHtml('비밀번호가 맞지 않습니다.'), 401);
+    }
+    await noteLogin(request, env); // 로그인 성공마다 security 사건(아는/처음 보는 기기·통신사 표시). 절대 throw 안 함
     const token = await createSession(request, env);
     return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': sessionCookie(token), ...SEC_HEADERS } });
   }

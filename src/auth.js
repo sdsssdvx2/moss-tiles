@@ -68,12 +68,15 @@ export async function recordLogin(request, env, ok, now = Math.floor(Date.now() 
   if (ok) { await env.DB.prepare('DELETE FROM login_rate_limits WHERE bucket = ?').bind(b).run(); return; }
   // B15: one atomic statement, so concurrent failures accumulate instead of overwriting each other
   const inWin = '?2 - login_rate_limits.window_started_at < ?3';
-  await env.DB.prepare(`INSERT INTO login_rate_limits (bucket, failures, window_started_at, blocked_until) VALUES (?1, 1, ?2, NULL)
+  const row = await env.DB.prepare(`INSERT INTO login_rate_limits (bucket, failures, window_started_at, blocked_until) VALUES (?1, 1, ?2, NULL)
     ON CONFLICT(bucket) DO UPDATE SET
       blocked_until = CASE WHEN (CASE WHEN ${inWin} THEN login_rate_limits.failures + 1 ELSE 1 END) >= ?4 THEN ?5 ELSE login_rate_limits.blocked_until END,
       failures = CASE WHEN ${inWin} THEN login_rate_limits.failures + 1 ELSE 1 END,
-      window_started_at = CASE WHEN ${inWin} THEN login_rate_limits.window_started_at ELSE ?2 END`)
-    .bind(b, now, WINDOW, MAX_FAIL, now + BLOCK).run();
+      window_started_at = CASE WHEN ${inWin} THEN login_rate_limits.window_started_at ELSE ?2 END
+    RETURNING failures`)
+    .bind(b, now, WINDOW, MAX_FAIL, now + BLOCK).first();
+  // 2026-12-06: 이 실패로 잠금이 '막 걸렸는지'를 부르는 쪽이 알 수 있게(실패 수가 정확히 MAX_FAIL인 한 번만 true — 동시 실패에도 한 번)
+  return { justBlocked: Number(row?.failures) === MAX_FAIL };
 }
 export async function checkPassword(env, input) {
   if (!env.OWNER_PASSWORD) return false;
