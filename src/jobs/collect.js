@@ -1,10 +1,10 @@
 // Incremental market-data collection. Small batches per cron tick (Workers Free: 10 ms CPU,
 // 50 external subrequests). Coverage cursors live in kv (no full-table scans: D1 free tier
 // enforces daily row-read limits).
-import { DAY, HOUR, latestFinalCryptoDay, latestFinalHour, latestFinalKrxDay, nextKrxBusinessDay, prevKrxBusinessDay, kstAt } from '../core/calendar.js';
+import { DAY, HOUR, latestFinalCryptoDay, latestFinalHour, latestFinalKrxDay, nextKrxBusinessDay, prevKrxBusinessDay, kstAt, dayT } from '../core/calendar.js';
 import { fetchUpbitCandles, finalOnly, fetchUpbitTop } from '../data/upbit.js';
 import { fetchKrxDay, fetchNaverDaily, fetchDataGoKrHistory } from '../data/krx.js';
-import { candleStmts, kvSetStmt, healthOk, healthErr } from '../db/store.js';
+import { candleStmts, kvSetStmt, eventStmt, healthOk, healthErr } from '../db/store.js';
 import { CRYPTO_CORE, KRX_ETFS, KRX_STOCKS, CANDIDATE_ETFS, krxMeta, CRYPTO_MAX, RETENTION, ETF_NAV_UNIVERSE } from '../config.js';
 
 export function cryptoUniverse(kv) {
@@ -167,6 +167,22 @@ export async function pruneHourlyTask(env, kv, now) {
 // ---------------- KRX ----------------
 const allowNaver = (env) => String(env.ALLOW_UNOFFICIAL_NAVER ?? 'true') !== 'false';
 
+// 2026-12-13 (#F-026): KRX Open API는 2027-01-29까지만 됨(12-25부터 키 새로 받기·연장 중단, 같은 자료는 data.go.kr).
+// 전에는 키가 있으면 공식이 실패해도 대체(네이버)를 다음 날 15시까지 기다려 08:40 글이 하루 묵었다.
+// 이제: 끝 날짜가 지났거나, 인증 오류 한 번 또는 서로 다른 영업일 2일 연속 실패면 공식 길을 7일 끄고(kv 'krx:off') 바로 대체.
+export const KRX_OPENAPI_END = '2027-01-29';
+export const KRX_OFF_FOR = 7 * DAY;
+export function krxOpenApiEnded(env, now) {
+  const end = String(env.KRX_OPENAPI_END || KRX_OPENAPI_END);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return false;
+  return now >= kstAt(dayT(end) + DAY, 0); // 그날 KST 끝까지는 씀
+}
+export function krxOfficialOn(env, kv, now) {
+  return !!env.KRX_AUTH_KEY && !krxOpenApiEnded(env, now) && !((kv['krx:off'] || 0) > now);
+}
+const KRX_SWITCH_TEXT = (why) => `📡 국내 시세 받는 길이 바뀌었어요: 한국거래소(KRX) 공식 자료가 ${why} 이제 네이버 공개 차트로 받아요(장 마감 뒤 16:40부터). `
+  + '가짜 돈 장부·주간 연구는 그대로 돌아요. 멈추는 것은 ETF 괴리율(NAV) 연구 자료와 공식 종가 대조뿐이에요.';
+
 /**
  * Daily KRX update. Strategy:
  *  1) Official KRX Open API (if KRX_AUTH_KEY): one request per day for all ETFs (+ stocks if the key is approved for it).
@@ -178,7 +194,8 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   const codes = krxCodes();
   const core = coreKrxCodes();
   const cur = kv['krx:cur'] || {};
-  const officialCovers = (c) => env.KRX_AUTH_KEY && (krxMeta[c].etf || !(kv['krx:stock:off'] > now));
+  const officialOn = krxOfficialOn(env, kv, now);
+  const officialCovers = (c) => krxOfficialOn(env, kv, now) && (krxMeta[c].etf || !(kv['krx:stock:off'] > now));
   const fallbackDue = (c) => (cur[c] || 0) < target && !inBackoff(kv, 'krxfb', c, now) && (!officialCovers(c) || now > kstAt(target + DAY, 15));
   // 기존 종목이 다 모였으면 끝. 단, 후보용 새 ETF가 아직 대체 수집 차례면 그것만 계속(실패 종목은 30분 쉼)
   if ((kv['ready:krx:1d'] || 0) >= target && !codes.some((c) => !core.includes(c) && fallbackDue(c))) return false;
@@ -186,7 +203,13 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   let did = false;
   const extraStmts = [];
 
-  if (env.KRX_AUTH_KEY) {
+  // 끝 날짜가 지난 뒤 처음 한 번만 사람 말로 알림(키가 있던 경우만)
+  if (env.KRX_AUTH_KEY && krxOpenApiEnded(env, now) && !kv['krx:endNotice']) {
+    kv['krx:endNotice'] = now;
+    extraStmts.push(kvSetStmt(env.DB, 'krx:endNotice', now), eventStmt(env.DB, { t: now, kind: 'self_check', message: KRX_SWITCH_TEXT('2027-01-29로 서비스가 끝나서') }));
+  }
+
+  if (officialOn) {
     const minCur = Math.min(...core.map((c) => cur[c] || 0)); // 후보 종목이 늦어도 공식 API 날짜는 기존 종목 기준
     const D = minCur ? nextKrxBusinessDay(minCur) : target;
     const tryKey = `krx:try:${D}`;
@@ -200,8 +223,9 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
           const { bars, navs, empty } = await fetchKrxDay(fetcher, env.KRX_AUTH_KEY, kind, D, want, kind === 'etf' ? ETF_NAV_UNIVERSE : null);
           did = true;
           if (empty) {
-            // Not yet published (T+1 morning) or a closure the calendar missed. After D+1 15:00 KST treat as no session.
-            if (now > kstAt(D + DAY, 15)) for (const c of want) cur[c] = Math.max(cur[c] || 0, D);
+            // Not yet published (T+1 morning) or a closure the calendar missed. After D+1 15:00 KST treat as no session —
+            // 단 대체 길이 있으면 '확인함'으로 넘기지 않고 대체가 채우게 둠(#F-026: 서비스가 빈 응답만 주면 봉이 소리 없이 빔).
+            if (now > kstAt(D + DAY, 15) && !allowNaver(env) && !env.DATA_GO_KR_KEY) for (const c of want) cur[c] = Math.max(cur[c] || 0, D);
             continue;
           }
           for (const [c, b] of Object.entries(bars)) { await store(env, kv, 'krx', '1d', c, [b], 'krx'); cur[c] = Math.max(cur[c] || 0, D); }
@@ -212,9 +236,22 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
           // a symbol absent from a non-empty official day (trading halt) is considered checked
           for (const c of want) cur[c] = Math.max(cur[c] || 0, D);
           await healthOk(env.DB, `krx:${kind}`);
+          if (kind === 'etf' && kv['krx:fails']?.n) { kv['krx:fails'] = { n: 0 }; extraStmts.push(kvSetStmt(env.DB, 'krx:fails', kv['krx:fails'])); }
         } catch (e) {
           await healthErr(env.DB, `krx:${kind}`, e);
           if (kind === 'stock' && String(e.message) === 'KRX_AUTH') { kv['krx:stock:off'] = now + 7 * DAY; extraStmts.push(kvSetStmt(env.DB, 'krx:stock:off', kv['krx:stock:off'])); }
+          if (kind === 'etf') {
+            const f = kv['krx:fails'] || { n: 0 };
+            const nf = f.d === D ? { ...f } : { n: (f.n || 0) + 1, d: D }; // 같은 날 재시도는 한 번으로 셈
+            const auth = String(e.message) === 'KRX_AUTH';
+            kv['krx:fails'] = nf; extraStmts.push(kvSetStmt(env.DB, 'krx:fails', nf));
+            if (auth || nf.n >= 2) {
+              kv['krx:off'] = now + KRX_OFF_FOR;
+              extraStmts.push(kvSetStmt(env.DB, 'krx:off', kv['krx:off']),
+                eventStmt(env.DB, { t: now, kind: 'self_check', message: KRX_SWITCH_TEXT(auth ? '인증 오류로 끊겨서' : `${nf.n}일 연속 안 와서`) + ' 7일 뒤 공식 길을 다시 시도해요.' }));
+              break; // 이번 틱에 주식 쪽도 건너뜀 — 아래 대체가 바로 채움
+            }
+          }
         }
       }
     }
@@ -226,13 +263,18 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
     try {
       let bars;
       let src;
-      if (env.DATA_GO_KR_KEY) {
-        src = 'datagokr';
-        bars = await fetchDataGoKrHistory(fetcher, env.DATA_GO_KR_KEY, c, krxMeta[c].etf, Math.max((cov[c]?.max || target - 40 * DAY) - 5 * DAY, target - 60 * DAY), target);
-      } else if (allowNaver(env)) {
+      // #F-026: 네이버 먼저(D 16:40부터 있음). data.go.kr(T+1 13시 뒤)은 네이버가 꺼졌거나 실패할 때만.
+      const viaDataGoKr = () => fetchDataGoKrHistory(fetcher, env.DATA_GO_KR_KEY, c, krxMeta[c].etf, Math.max((cov[c]?.max || target - 40 * DAY) - 5 * DAY, target - 60 * DAY), target);
+      if (allowNaver(env)) {
         src = 'naver';
         const count = cov[c] ? Math.min(60, Math.ceil((target - cov[c].max) / DAY) + 3) : 400;
-        bars = await fetchNaverDaily(fetcher, c, count);
+        try { bars = await fetchNaverDaily(fetcher, c, count); } catch (e) {
+          if (!env.DATA_GO_KR_KEY) throw e;
+          await healthErr(env.DB, srcFor('naver', c), e);
+          src = 'datagokr'; bars = await viaDataGoKr();
+        }
+      } else if (env.DATA_GO_KR_KEY) {
+        src = 'datagokr'; bars = await viaDataGoKr();
       } else break;
       bars = bars.filter((b) => b.t <= target);
       await store(env, kv, 'krx', '1d', c, bars, src);

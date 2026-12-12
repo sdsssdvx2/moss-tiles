@@ -9,6 +9,7 @@ import { sendTelegram, telegramReady, setNotifyStyle, dailyBriefText } from './n
 import { kvSetStmt } from '../db/store.js';
 
 export const HOOK_KEY = 'tg:hook';
+export const REPLY_KEY = 'tg:reply';
 const OK = () => new Response('ok', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 
 export const HELP_TEXT = [
@@ -64,7 +65,10 @@ export async function handleTgHook(request, env, ctx, now = Math.floor(Date.now(
       else if (cmd === 'detail') { await setNotifyStyle(env, 'detail'); text = "알겠어요. 예전처럼 장부별 숫자와 모든 알림을 보낼게요. 줄이려면 '조용히'."; }
       else if (cmd === 'today') text = await dailyBriefText(env, now);
       else text = HELP_TEXT;
-      try { await sendTelegram(env, text, fetcher); } catch { /* 다음에 다시 물으면 됨 */ }
+      let ok = false;
+      try { ok = !!(await sendTelegram(env, text, fetcher)); } catch { /* 다음에 다시 물으면 됨 */ }
+      // 2026-12-13 (#F-026): 답이 실제로 갔는지 남김(전엔 오류를 삼켜 '받았는데 답이 갔나'를 알 수 없었음). 토큰·글 내용은 안 남김.
+      try { await env.DB.batch([kvSetStmt(env.DB, REPLY_KEY, { t: now, cmd, ok })]); } catch { /* 기록 실패는 무시 */ }
     })().catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
     return OK();
