@@ -59,3 +59,12 @@ test('self-check (Telegram, plain words): AI failing 36h+ is told once a day; ne
   assert.deepEqual(selfCheckProblems({ 'ai:okAt': t - 40 * HOUR, 'ai:at': t - 40 * HOUR }, t), []);
   assert.deepEqual(selfCheckProblems({ 'ai:okAt': t - 7 * HOUR, 'ai:at': t - HOUR }, t), []);
 });
+
+test('aiTask sets kv ai:okAt in memory too, so a self-check in the same tick after a recovery sees the fresh value', async () => {
+  const good = env(async () => ({ response: okJson }));
+  const kv = { 'ai:okAt': NOW - 50 * HOUR };
+  await aiTask(good, kv, NOW);
+  assert.equal(kv['ai:okAt'], NOW);
+  const { selfCheckProblems } = await import('../src/jobs/selfcheck.js');
+  assert.deepEqual(selfCheckProblems(kv, NOW + 60).filter((p) => p.key === 'ai'), []);
+});

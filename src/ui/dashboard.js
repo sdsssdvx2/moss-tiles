@@ -371,7 +371,7 @@ function mkMean(k,c){const dr=c&&c.derivRules?'규칙 켜짐(새 매수 조절)'
   '롱숏 비율':['1보다 크면 오른다고 건 계정이 더 많음',dr],
   '강제청산 롱 비중':['높으면 오른다고 건 사람들이 강제로 털리는 중(급락 때 큼)',dr],
   '공포·탐욕':['0 = 극단적 공포 ~ 100 = 극단적 탐욕','참고만(매매에 안 씀)']};return M[k]||null}
-function mkNow(g){return g&&g.damp?'🌡️ '+g.damp.reason+' → 코인 전략의 새 매수를 '+(g.damp.factor===0?'보류':'×'+g.damp.factor)+'.':'✓ 김프·거래소 가격 차이 이상 없음 → 코인 새 매수량 그대로.'}
+function mkNow(g){g=g||{};const n=Object.keys(g.coins||{}).length;return (g.damp?'🌡️ 시장 전체: '+g.damp.reason+' → 코인 전략의 새 매수를 '+(g.damp.factor===0?'보류':'×'+g.damp.factor)+'.':'✓ 시장 전체: 김프·거래소 가격 차이 이상 없음 → 새 매수량 그대로.')+(g.altHold?' ⚠️ '+g.altHold+' → 알트코인 새 매수 보류(비트·이더는 그대로).':'')+(n?' 🛡️ 우리 코인 중 '+n+'개는 경보·공지로 새로 안 삼.':'')}
 function mkState(g){if(!g)return ['확인 중',''];if(g.damp&&g.damp.factor===0)return ['새 매수 보류','hot'];if(g.damp)return ['새 매수 ×'+g.damp.factor,'hot'];if(g.altHold)return ['알트 보류','hot'];return ['평소','']}
 function marketBar(){const M=DATA.marketSignals;if(!M||!M.enabled)return '';const st=mkState(M.guard);const show=['김프(USDT 기준)','테더 김프','코인베이스 프리미엄','미결제약정','강제청산 롱 비중','공포·탐욕'];
   return '<div class="mbar" id="mbar" title="누르면 자세히"><div class="m '+st[1]+'"><div class="k">코인 시장 신호</div><div class="v"'+(st[1]?'':' style="color:var(--ok)"')+'>'+esc(st[0])+'</div></div>'+mkItems(M).filter(x=>show.includes(x[0])).map(x=>'<div class="m'+(x[2]?' hot':'')+'"><div class="k">'+esc(x[0])+'</div><div class="v num">'+esc(x[1])+'</div></div>').join('')+'</div>'
