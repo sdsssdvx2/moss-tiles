@@ -88,7 +88,6 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 ## 7. 지금 실패 중인 워크플로·눈에 띄는 문제
 
 - 실패 중인 워크플로 없음: `deploy` 최근 실행 2026-12-06 14:01 UTC 성공, `weekly` 최근 실행 2026-12-06 01:40 UTC(schedule) 성공하고 `weekly 2026-12-06` 커밋을 남김(Actions API, 커밋 기록).
-- `README.md`는 3줄뿐이라 배포·운영 설명이 없다.
 - `wrangler.jsonc` 맨 위 `$schema`는 `node_modules/wrangler/...`를 가리키지만 `package.json`에 wrangler가 없다(배포는 `npx -y wrangler@4.152.0`). 배포 단계는 이 줄을 지우고 쓰므로(`deploy.yml`) 동작 문제는 아니다.
 - 워크플로가 `npm ci`가 아니라 `npm install`을 써서 `package-lock.json`과 다른 판이 설치될 수 있다(`deploy.yml`, `weekly.yml`).
 
@@ -97,4 +96,4 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 - **Cloudflare 배포 토큰 만료**: `CLOUDFLARE_API_TOKEN`(GitHub Secret)의 만료일은 대시보드 로그인으로만 볼 수 있어 아직 못 봤다. 만료되면 운영 Worker는 그대로 돌고 `deploy` 잡만 실패한다 — 그때 사람이 새 토큰을 만들어 Secret을 바꾼다.
 - **크론 한도**: 계정이 Workers Free라 크론 트리거가 계정 전체 5개까지다(2026-11-25에 6번째가 거절됨, 지금 3개 사용). 크론을 늘리는 변경은 사람이 다른 Worker 크론과 함께 정한다.
 - **주인 결정만**: `POST /api/admin/reset-sleeve`(운영 장부 지움), 사전 등록 후보 장부(`backtest/candidates.json` 등) 손 수정, 가상 장부를 실제 주문으로 바꾸는 일(이 저장소에는 주문 코드·키가 없다)은 사람이 정한다.
-- **주간 연구 멈춤 감시**: `weekly`가 매주 커밋을 남겨 60일 무활동 꺼짐은 안 걸리지만, 잡이 실패하면 Worker는 옛 연구 결과로 계속 돈다 — Actions 실패 알림을 사람이 본다.
+- **주간 연구 멈춤 감시**: `weekly`가 매주 커밋을 남겨 60일 무활동 꺼짐은 안 걸린다. 잡이 실패하면 Worker는 옛 연구 결과로 계속 돌고, 결과가 9일 넘게 안 들어오면 Worker 자기 점검(`src/jobs/selfcheck.js`, 6시간마다)이 텔레그램으로 알린다 — 사람은 Actions에서 weekly를 다시 돌리면 된다. 같은 자기 점검이 무료 AI 36시간 연속 실패(`ai:okAt`, 2026-12-13)도 알리고 `/health`에는 `ai:fail:<h>h`로 뜬다.
