@@ -257,7 +257,7 @@ export async function aiTask(env, kv, now, { fetcher = fetch } = {}) {
   const stmts = [kvSetStmt(env.DB, 'ai:at', now)];
   if (!parsed) note = note || 'PARSE_FAILED (fail-closed: scale 0.5x / veto)';
   // 2026-12-13 (#F-025): 마지막으로 점수를 제대로 받은 때 — /health가 'AI가 며칠째 계속 실패'를 알리게(실패해도 장부는 안전 쪽으로 돎)
-  if (parsed) stmts.push(kvSetStmt(env.DB, 'ai:okAt', now));
+  if (parsed) { kv['ai:okAt'] = now; stmts.push(kvSetStmt(env.DB, 'ai:okAt', now)); } // 같은 틱의 자기 점검이 옛 값을 보지 않게
   if (cons) { const roll = rollConsistency(kv['ai:consistency'], cons, now); kv['ai:consistency'] = roll; stmts.push(kvSetStmt(env.DB, 'ai:consistency', roll)); }
   if (cross) { const roll = { ...rollConsistency(kv['ai:cross'], cross, now), model: String(crossModel).split('/').pop() }; kv['ai:cross'] = roll; stmts.push(kvSetStmt(env.DB, 'ai:cross', roll)); }
   // Persist a complete conservative snapshot, including missing fields on partial success.
