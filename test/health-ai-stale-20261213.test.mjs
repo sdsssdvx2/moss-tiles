@@ -48,3 +48,14 @@ test('health: AI failing for more than 36h is a problem; fresh, never-succeeded 
   // AI를 끈 경우(ai:at가 마지막 성공보다 앞) — 실패가 아니라 안 부른 것
   assert.deepEqual(healthReport({ ...fresh, 'ai:okAt': T - 40 * HOUR, 'ai:at': T - 40 * HOUR }, [], T).problems, []);
 });
+
+test('self-check (Telegram, plain words): AI failing 36h+ is told once a day; never-succeeded or AI off is not', async () => {
+  const { selfCheckProblems } = await import('../src/jobs/selfcheck.js');
+  const t = 1_800_000_000;
+  const p = selfCheckProblems({ 'ai:okAt': t - 40 * HOUR, 'ai:at': t - HOUR }, t);
+  assert.deepEqual(p.map((x) => x.key), ['ai']);
+  assert.match(p[0].text, /40시간째 계속 실패/);
+  assert.deepEqual(selfCheckProblems({ 'ai:at': t - HOUR }, t), []);
+  assert.deepEqual(selfCheckProblems({ 'ai:okAt': t - 40 * HOUR, 'ai:at': t - 40 * HOUR }, t), []);
+  assert.deepEqual(selfCheckProblems({ 'ai:okAt': t - 7 * HOUR, 'ai:at': t - HOUR }, t), []);
+});
