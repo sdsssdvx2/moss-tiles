@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1, makeBars } from './helpers.mjs';
 import { kvAll, kvSetStmt } from '../src/db/store.js';
-import { krxDailyTask, coreKrxCodes, krxCodes, krxOfficialOn, krxOpenApiEnded } from '../src/jobs/collect.js';
+import { krxDailyTask, krxNavBackfillTask, coreKrxCodes, krxCodes, krxOfficialOn, krxOpenApiEnded } from '../src/jobs/collect.js';
 import { handleTgHook, HOOK_KEY, REPLY_KEY } from '../src/jobs/tg-hook.js';
 import { dayT, ymdCompact, kstAt } from '../src/core/calendar.js';
 
@@ -86,7 +86,7 @@ test('키 있음 + 인증 오류(401) 한 번: 공식 길을 7일 끄고 같은 
   const msgs = selfChecks(db);
   assert.equal(msgs.length, 1);
   assert.match(msgs[0], /네이버 공개 차트/);
-  assert.match(msgs[0], /가짜 돈 장부·주간 연구는 그대로/);
+  assert.match(msgs[0], /따로 하실 일은 없고, 가짜 돈 장부와 주간 연구는 평소처럼/);
   assert.ok(!/KRX_AUTH|401|undefined|NaN/.test(msgs[0]), '내부 코드 없이 사람 말');
 });
 
@@ -108,7 +108,7 @@ test('524 하루는 끄지 않음(같은 날 재시도는 한 번으로 셈) · 
   assert.equal(kv['krx:fails'].n, 2);
   assert.ok(kv['krx:off'] > kstAt(dayT('2026-12-16'), 8, 40));
   assert.equal(selfChecks(db).length, 1);
-  assert.match(selfChecks(db)[0], /2일 연속/);
+  assert.match(selfChecks(db)[0], /며칠째 안 와서/);
 });
 
 test('공식이 다시 되면 실패 횟수 0으로', async () => {
@@ -177,4 +177,74 @@ test('봇 도움말: 답을 보냈는지 kv tg:reply에 남김(토큰·비밀·�
   r = (await kvAll(db))[REPLY_KEY];
   assert.equal(r.ok, false, '텔레그램이 거절하면 ok false로 남음');
   assert.ok(!JSON.stringify(r).includes('S3cret') && !JSON.stringify(r).includes('123:abc'));
+});
+
+// ---- 배포 전 레드팀(12-13 api-run) 지적 ----
+test('레드팀 ①: 네이버에 그날 봉이 아직 없으면 ready를 올리지 않고 30분 뒤 다시', async () => {
+  const db = await seeded();
+  const env = { DB: db };
+  const f = mockFetch({ upTo: PREV }); // 16:50인데 네이버에 아직 12-14 봉이 없음
+  let kv = await ticks(env, kstAt(D, 16, 50), f, 8);
+  assert.equal(kv['ready:krx:1d'], PREV, '빈 채로 전진하지 않음');
+  f.upTo = D;
+  kv = await ticks(env, kstAt(D, 17, 30), f, 8);
+  assert.equal(kv['ready:krx:1d'], D);
+  assert.ok(naverRows(db, D) >= coreKrxCodes().length);
+});
+
+test('레드팀 ②: 대신 받을 곳이 없으면(네이버 끔·data.go.kr 키 없음) 공식 길을 끄지 않음', async () => {
+  const db = await seeded();
+  const env = { DB: db, KRX_AUTH_KEY: 'k', ALLOW_UNOFFICIAL_NAVER: 'false' };
+  await krxDailyTask(env, await kvAll(db), kstAt(D2, 8, 40), { fetcher: mockFetch({ official: 'auth' }) });
+  const kv = await kvAll(db);
+  assert.ok(!kv['krx:off']);
+  assert.equal(krxOfficialOn(env, kv, kstAt(D2, 10)), true, '예전처럼 50분마다 다시 시도');
+});
+
+test('레드팀 ⑤: 7일 뒤 다시 꺼져도 알림은 한 번 · 공식이 살아나면 다음 끊김 때 다시 알림', async () => {
+  const db = await seeded();
+  const env = { DB: db, KRX_AUTH_KEY: 'k' };
+  const f = mockFetch({ official: 'auth', upTo: dayT('2026-12-31') });
+  await ticks(env, kstAt(D2, 8, 40), f, 8);
+  await ticks(env, kstAt(dayT('2026-12-23'), 8, 40), f, 8); // 꺼짐이 풀린 뒤 또 인증 오류
+  assert.ok((await kvAll(db))['krx:off'] > kstAt(dayT('2026-12-23'), 8, 40), '다시 꺼짐');
+  assert.equal(selfChecks(db).length, 1, '같은 끊김에 알림 한 번');
+  f.official = 'ok';
+  await db.batch([kvSetStmt(db, 'krx:off', 0)]);
+  await ticks(env, kstAt(dayT('2026-12-30'), 8, 40), f, 2);
+  let kv = await kvAll(db);
+  assert.equal(kv['krx:offNotice'], 0);
+  f.official = 'auth';
+  await ticks(env, kstAt(dayT('2026-12-31'), 8, 40), f, 2);
+  assert.equal(selfChecks(db).length, 2, '살아났다 다시 끊기면 새로 알림');
+});
+
+test('레드팀 ④·⑪: 빈 응답이 D+1 10시 뒤에도 이어지면 실패로 셈 · 08시 전 실패는 안 셈', async () => {
+  const db = await seeded();
+  const env = { DB: db, KRX_AUTH_KEY: 'k' };
+  await krxDailyTask(env, await kvAll(db), kstAt(D2, 7, 30), { fetcher: mockFetch({ official: '524' }) });
+  assert.ok(!(await kvAll(db))['krx:fails']?.n, '자료가 나오기 전(08시 전) 실패는 안 셈');
+  const f = mockFetch({ official: 'empty' });
+  await krxDailyTask(env, await kvAll(db), kstAt(D2, 8, 40), { fetcher: f });
+  assert.ok(!(await kvAll(db))['krx:fails']?.n, '08:40 빈 응답은 아직 안 나온 것일 수 있음');
+  await krxDailyTask(env, await kvAll(db), kstAt(D2, 10, 40), { fetcher: f });
+  assert.equal((await kvAll(db))['krx:fails'].n, 1);
+});
+
+test('레드팀 ⑦: 끝 날짜 뒤·꺼진 동안엔 NAV 과거 채우기도 공식 API를 안 부름', async () => {
+  const db = makeD1();
+  await db.batch([kvSetStmt(db, 'nav:first', dayT('2026-11-17'))]);
+  const f = mockFetch({});
+  const env = { DB: db, KRX_AUTH_KEY: 'k' };
+  assert.equal(await krxNavBackfillTask(env, await kvAll(db), kstAt(dayT('2027-02-01'), 12), { fetcher: f }), false);
+  await db.batch([kvSetStmt(db, 'krx:off', kstAt(D2, 12))]);
+  assert.equal(await krxNavBackfillTask(env, await kvAll(db), kstAt(D2, 9), { fetcher: f }), false);
+  assert.equal(f.calls.krx, 0);
+});
+
+test('레드팀 ⑧: 네이버를 끄고 대신 받을 곳도 없으면 알림이 "할 일 없음"이 아니라 "멈췄어요"', async () => {
+  const { krxSwitchText } = await import('../src/jobs/collect.js');
+  assert.match(krxSwitchText({ ALLOW_UNOFFICIAL_NAVER: 'false' }, '끊겨서'), /멈췄어요/);
+  assert.match(krxSwitchText({ ALLOW_UNOFFICIAL_NAVER: 'false', DATA_GO_KR_KEY: 'x' }, '끊겨서'), /공공데이터포털/);
+  assert.match(krxSwitchText({}, '끊겨서'), /네이버 공개 차트/);
 });
