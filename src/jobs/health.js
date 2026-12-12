@@ -5,10 +5,11 @@ import { kvSetStmt } from '../db/store.js';
 import { candidateStrategies } from '../strategies/candidates.js';
 import { CANDIDATE_ETFS } from '../config.js';
 
-export const HEALTH_KEYS = ['tick:last', 'tick:lastErr', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'lc:at', 'lc:fullAt', 'lc:fullTry', 'candidates:released', 'krx:cur'];
+export const HEALTH_KEYS = ['tick:last', 'tick:lastErr', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'lc:at', 'lc:fullAt', 'lc:fullTry', 'candidates:released', 'krx:cur', 'ai:at', 'ai:okAt'];
 const FULL_STALE = 12 * HOUR; // full pass is due every 6h
 const TICK_STALE = 30 * 60;  // cron runs every 10 min
 const ERR_RECENT = 6 * HOUR; // a task error newer than this is reported
+const AI_STALE = 36 * HOUR; // AI runs every 6h: ~6 failed runs in a row (all free models down/removed) is reported
 
 /** KRX business days strictly after `from` up to and including `to`. */
 function krxLag(from, to) {
@@ -51,6 +52,11 @@ export function healthReport(kv, healthRows, now) {
     .map((r) => r.source);
   // a failing optional feed (news, fear&greed) is shown but is not a stall by itself
   for (const s of failingSources) if (/^(upbit:1[dh]|krx:|naver)/.test(s)) problems.push(`source:${s}`);
+  // 2026-12-13 (#F-025): AI가 계속 실패하면 장부는 안전 쪽(새 매수 0.5배·보류)으로 조용히 돌기만 함 → 여기서 보고.
+  // 첫 성공(ai:okAt) 전에는 판정하지 않음(배포 직후 거짓 경보 방지).
+  const aiOkAt = kv['ai:okAt'] || null;
+  const aiOkAgeHours = aiOkAt ? Math.round((now - aiOkAt) / HOUR) : null;
+  if (aiOkAt && (kv['ai:at'] || 0) > aiOkAt && now - aiOkAt > AI_STALE) problems.push(`ai:fail:${aiOkAgeHours}h`);
   // full lifecycle pass (automatic decision / weekly conclusion): only judged once a tick has tried one
   const fullAt = kv['lc:fullAt'] || null;
   const fullPassAgeHours = fullAt ? Math.round((now - fullAt) / HOUR) : null;
@@ -61,7 +67,7 @@ export function healthReport(kv, healthRows, now) {
   return {
     ok: problems.length === 0, problems,
     checks: { tickAgeMin, krxLagDays, crypto1dLagDays, crypto1hLagHours, failingSources,
-      lastErrorAt: lastErr?.t || null, lastErrorTasks: lastErr?.tasks || [], lifecycleAgeHours: kv['lc:at'] ? Math.round((now - kv['lc:at']) / HOUR) : null, fullPassAgeHours },
+      lastErrorAt: lastErr?.t || null, lastErrorTasks: lastErr?.tasks || [], lifecycleAgeHours: kv['lc:at'] ? Math.round((now - kv['lc:at']) / HOUR) : null, fullPassAgeHours, aiOkAgeHours },
   };
 }
 
