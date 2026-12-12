@@ -6,7 +6,7 @@ import { kvSetStmt, eventStmt } from '../db/store.js';
 const H = 3600, D = 86400;
 export const SELFCHECK_EVERY = 6 * H;   // 점검 간격
 export const SELFCHECK_REPEAT = D;      // 같은 문제를 다시 알리는 간격
-export const LIMITS = Object.freeze({ fullPassH: 48, weeklyD: 8, researchD: 9, crypto1dD: 3, krx1dD: 7 });
+export const LIMITS = Object.freeze({ fullPassH: 48, weeklyD: 8, researchD: 9, crypto1dD: 3, krx1dD: 7, aiFailH: 36 });
 
 const hrs = (s) => Math.round(s / H);
 const days = (s) => Math.round(s / D);
@@ -24,6 +24,9 @@ export function selfCheckProblems(kv, now) {
   if (wk && now - wk > LIMITS.weeklyD * D) out.push({ key: 'weekly', text: `월요일 결론이 ${days(now - wk)}일째 안 나갔어요` });
   const imp = kv['research:lastImport']?.at || 0;
   if (imp && now - imp > LIMITS.researchD * D) out.push({ key: 'research', text: `주간 연구 결과가 ${days(now - imp)}일째 안 들어왔어요(GitHub Actions 'weekly' 확인)` });
+  // 2026-12-13 (#F-025): 무료 AI가 모두 계속 실패(한도·모델 내려감)하면 장부는 안전 쪽으로 조용히 돌기만 했다 → 알림. 첫 성공 기록 전에는 안 봄.
+  const aiOk = kv['ai:okAt'] || 0;
+  if (aiOk && (kv['ai:at'] || 0) > aiOk && now - aiOk > LIMITS.aiFailH * H) out.push({ key: 'ai', text: `무료 AI 판단이 ${hrs(now - aiOk)}시간째 계속 실패해요 — 장부는 안전하게(새로 사기 절반·보류) 계속 돌아요` });
   const c1d = kv['ready:crypto:1d'] || 0;
   if (c1d && now - c1d > LIMITS.crypto1dD * D) out.push({ key: 'crypto1d', text: `코인 일봉 시세가 ${days(now - c1d)}일째 안 들어와요` });
   const k1d = kv['ready:krx:1d'] || 0;
