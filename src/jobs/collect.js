@@ -185,7 +185,7 @@ const hasFallback = (env) => allowNaver(env) || !!env.DATA_GO_KR_KEY;
 export function krxSwitchText(env, why) {
   if (!hasFallback(env)) return `⚠️ 국내 시세가 멈췄어요: 한국거래소 공식 자료가 ${why} 대신 받을 곳이 꺼져 있어요(설정 ALLOW_UNOFFICIAL_NAVER). 가짜 돈 장부의 국내 종목은 새 가격 없이 멈춰 있어요.`;
   const where = allowNaver(env) ? '네이버 공개 차트' : '공공데이터포털';
-  return `📡 국내 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${where}에서 받아요. 따로 하실 일은 없고, 가짜 돈 장부와 주간 연구는 평소처럼 돌아요. 연구용 자료 하나(ETF 가격과 실제 가치의 차이)만 쉬어요.`;
+  return `📡 국내 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${where}에서 받아요. 따로 하실 일은 없고, 가짜 돈 장부와 주간 연구는 평소처럼 돌아요. ${env.DATA_GO_KR_KEY ? '연구용 자료(ETF 가격과 실제 가치의 차이)는 공공데이터포털에서 하루 늦게 이어 받아요.' : '연구용 자료 하나(ETF 가격과 실제 가치의 차이)만 쉬어요.'}`;
 }
 
 /**
