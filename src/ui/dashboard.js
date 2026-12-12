@@ -358,16 +358,31 @@ function mkItems(M){const p=M.premium||{},d=M.derivs||{},c=M.config,fg=M.fearGre
    ['강제청산 롱 비중',liq&&liq.longShare!=null?Math.round(liq.longShare*100)+'%':'-',false,liq?usd(liq.usd)+' · 최근 '+(liq.hours<1?Math.round(liq.hours*60)+'분':liq.hours.toFixed(1)+'시간')+' 표본(OKX, 기록만)':'-'],
    ['공포·탐욕',fg?fg.value+'':'-',false,fg?(FG_KO[fg.label]||fg.label)+' (참고만, 매매에 안 씀)':'-'],
   ]}
+// 2026-12-13 #F-025 (계획-참고처대조 ②): 숫자마다 '짧은 뜻 → 연구실이 그래서 하는 일'(화면 글만 — 기준값은 설정 c 그대로 읽음)
+function mkMean(k,c){const dr=c&&c.derivRules?'규칙 켜짐(새 매수 조절)':'아직 기록만(처음 90일)';const M={
+  '김프(USDT 기준)':['높으면 국내에서 코인을 사려는 사람이 몰림(과열)',pp(c.premHalf,0)+' 넘으면 새 매수 절반, '+pp(c.premHold,0)+' 넘으면 보류'],
+  '테더 김프':['높으면 국내에서 달러 코인(테더)을 사려는 수요가 몰림(과열 신호)',pp(c.tetherMax,0)+' 넘으면 새 매수 절반'],
+  'BTC 김프':['흔히 말하는 김프 — 환율 차이까지 섞인 값','참고만'],
+  '코인베이스 프리미엄':['+면 미국에서 사는 쪽이, −면 파는 쪽이 셈',pp(c.coinbaseMin,1)+'보다 낮으면 새 매수 절반'],
+  '빗썸 USDT':['빗썸의 달러 코인 값','참고만'],
+  '거래소 가격 차이':['거래소끼리 값이 벌어지면 어딘가 이상하다는 뜻',pp(c.priceDevMax,0)+' 넘으면 새 매수 보류'],
+  '미결제약정':['선물에 걸린 판돈 크기 — 빨리 늘면 큰 흔들림이 올 수 있음',dr],
+  '펀딩비 BTC':['+면 오른다는 쪽(롱)이, −면 내린다는 쪽이 몰림',dr],
+  '롱숏 비율':['1보다 크면 오른다고 건 계정이 더 많음',dr],
+  '강제청산 롱 비중':['높으면 오른다고 건 사람들이 강제로 털리는 중(급락 때 큼)',dr],
+  '공포·탐욕':['0 = 극단적 공포 ~ 100 = 극단적 탐욕','참고만(매매에 안 씀)']};return M[k]||null}
+function mkNow(g){return g&&g.damp?'🌡️ '+g.damp.reason+' → 코인 전략의 새 매수를 '+(g.damp.factor===0?'보류':'×'+g.damp.factor)+'.':'✓ 김프·거래소 가격 차이 이상 없음 → 코인 새 매수량 그대로.'}
 function mkState(g){if(!g)return ['확인 중',''];if(g.damp&&g.damp.factor===0)return ['새 매수 보류','hot'];if(g.damp)return ['새 매수 ×'+g.damp.factor,'hot'];if(g.altHold)return ['알트 보류','hot'];return ['평소','']}
 function marketBar(){const M=DATA.marketSignals;if(!M||!M.enabled)return '';const st=mkState(M.guard);const show=['김프(USDT 기준)','테더 김프','코인베이스 프리미엄','미결제약정','강제청산 롱 비중','공포·탐욕'];
-  return '<div class="mbar" id="mbar" title="누르면 자세히"><div class="m '+st[1]+'"><div class="k">코인 시장 신호</div><div class="v"'+(st[1]?'':' style="color:var(--ok)"')+'>'+esc(st[0])+'</div></div>'+mkItems(M).filter(x=>show.includes(x[0])).map(x=>'<div class="m'+(x[2]?' hot':'')+'"><div class="k">'+esc(x[0])+'</div><div class="v num">'+esc(x[1])+'</div></div>').join('')+'</div>'}
+  return '<div class="mbar" id="mbar" title="누르면 자세히"><div class="m '+st[1]+'"><div class="k">코인 시장 신호</div><div class="v"'+(st[1]?'':' style="color:var(--ok)"')+'>'+esc(st[0])+'</div></div>'+mkItems(M).filter(x=>show.includes(x[0])).map(x=>'<div class="m'+(x[2]?' hot':'')+'"><div class="k">'+esc(x[0])+'</div><div class="v num">'+esc(x[1])+'</div></div>').join('')+'</div>'
+    +'<div class="meta" style="margin:4px 0 2px"><b>지금 연구실이 한 일:</b> '+esc(mkNow(M.guard))+'</div><div class="meta mkmean">'+mkItems(M).filter(x=>show.includes(x[0])).map(x=>{const m=mkMean(x[0],M.config||{});return m?'· <b>'+esc(x[0])+' '+esc(x[1])+'</b> — '+esc(m[0])+' · 연구실: '+esc(m[1]):''}).filter(Boolean).join('<br>')+'</div>'}
 function marketCard(){const M=DATA.marketSignals;if(!M)return '';if(!M.enabled)return '<div class="card"><h3 style="margin-top:0">코인 시장 신호</h3><div class="empty">꺼져 있음 (MARKET_SIGNALS_ENABLED=false)</div></div>';
   const g=M.guard||{coins:{},damp:null,altHold:null,warnings:[]},c=M.config;const coins=Object.entries(g.coins||{});
   let h='<div class="card"><h3 style="margin-top:0">코인 시장 신호 <span class="meta">(사고를 피하는 문지기 · 이것으로 사지 않음)</span></h3>';
   h+='<div class="notice">'+(g.damp?'🌡️ <b>'+esc(g.damp.reason)+'</b> → 코인 전략의 새 매수를 <b>'+(g.damp.factor===0?'보류':'×'+g.damp.factor)+'</b>합니다.':'✓ 시장 전체: 김프·가격 차이 이상 없음 → 새 매수량 그대로.')+'<br>'+(g.altHold?'⚠️ <b>'+esc(g.altHold)+'</b> → 알트코인 새 매수 보류 (비트·이더는 그대로).<br>':'')+(coins.length?'🛡️ 우리 코인 중 <b>'+coins.length+'개</b>에 제한이 걸려 있습니다. 자동으로 팔지는 않고, 공격형 슬롯만 다음 판단 때 정리합니다.':'🛡️ 우리 전략이 다루는 코인에는 경보·공지 제한이 없습니다.')+'</div>';
   if(coins.length)h+='<table>'+coins.map(([s,x])=>'<tr><td><b>'+esc(s.replace('KRW-',''))+'</b><div class="meta">'+esc(LV_KO[x.level]||x.level)+'</div></td><td class="reason">'+esc(x.why)+'</td></tr>').join('')+'</table>';
   if(g.frozen&&g.frozen.length)h+='<div class="notice">🧊 업비트 목록에서 사라진 코인: '+esc(g.frozen.join(', '))+' — 자동 청산하지 않습니다. 직접 확인하세요.</div>';
-  h+='<div class="mgrid" style="margin-top:8px">'+mkItems(M).map(x=>'<div'+(x[2]?' style="outline:2px solid var(--warn)"':'')+'><div class="k">'+esc(x[0])+(x[2]?' ⚠️':'')+'</div><div class="v num">'+esc(x[1])+'</div><div class="s">'+esc(x[3])+'</div></div>').join('')+'</div>';
+  h+='<div class="mgrid" style="margin-top:8px">'+mkItems(M).map(x=>'<div'+(x[2]?' style="outline:2px solid var(--warn)"':'')+'><div class="k">'+esc(x[0])+(x[2]?' ⚠️':'')+'</div><div class="v num">'+esc(x[1])+'</div><div class="s">'+esc(x[3])+'</div>'+(()=>{const m=mkMean(x[0],c||{});return m?'<div class="s">뜻: '+esc(m[0])+' · 연구실: '+esc(m[1])+'</div>':''})()+'</div>').join('')+'</div>';
   h+='<h3>규칙 (임시 기준, 설정으로 조정)</h3><div class="meta">· 업비트 투자유의·거래지원 종료·유의 촉구 → 청산 전용(새로 안 삼)<br>· 업비트 주의(거래량 급증·소수 계정 집중), 빗썸 경고·위험, 입출금 중단('+c.suspendHours+'시간), 신규 상장('+c.listingDays+'일), 바이낸스 상장폐지 공지 → 새로 안 삼<br>· 업비트 주의(입금량 급증·해외 가격 차이) → 새 매수 절반 (비트·이더는 경고만)<br>· 김프(USDT 기준) '+pp(c.premHalf,0)+' 초과 절반, '+pp(c.premHold,0)+' 초과 보류 · 거래소 가격 차이 '+pp(c.priceDevMax,0)+' 초과 보류 · 테더 김프 '+pp(c.tetherMax,0)+' 초과 절반 · 코인베이스 프리미엄 '+pp(c.coinbaseMin,1)+' 미만 절반<br>· 펀딩비·미결제약정·청산·롱숏은 '+(c.derivRules?'<b>규칙 켜짐</b>':'처음 90일 <b>기록만</b>')+' · 공포·탐욕은 참고만</div>';
   if(g.warnings&&g.warnings.length)h+='<h3>참고 경고 (효과 없음)</h3><div class="meta">'+g.warnings.map(esc).join('<br>')+'</div>';
   h+='<h3>업비트 공지 (공식 텔레그램)'+(M.noticesOk?'':' ⚠️ 데이터 없음')+'</h3>'+(M.notices.length?M.notices.map(n=>'<div class="reason">'+kst(n.t)+' <span class="tag">'+esc({close:'청산 전용',suspend:'입출금 중단',listing:'신규 상장'}[n.rule]||n.rule)+'</span> '+esc(n.title)+'</div>').join(''):'<div class="empty">최근 관련 공지 없음</div>');
