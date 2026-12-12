@@ -47,7 +47,7 @@ npm run research                   # node backtest/run.mjs --research --export b
 - D1 마이그레이션: down 스크립트 없음(`migrations/0001~0003`). 확인 못 함.
 - 연구 결과: `backtest/results/import.json`을 이전 커밋으로 되돌려 `main`에 올리면 Worker가 다시 읽는다. 이미 반영된 결과가 되돌려지는지는 `src/jobs/research-import.js`를 더 봐야 하며 확인 못 함.
 - weekly 잡은 판정 장부를 artifact `candidates-ledger`(90일 보관)로도 올린다(`weekly.yml`).
-- Cloudflare 대시보드의 Worker 버전 되돌리기, D1 time-travel 사용 여부는 저장소에서 확인 못 함.
+- 운영에서 실제로 쓴 되돌리기는 `git revert` → `main` push → Actions `deploy` 재배포다(병합 커밋은 `git revert -m 1`; 2026-12 운영 기록). Cloudflare 대시보드의 Worker 버전 되돌리기·D1 time-travel은 써 본 기록이 없다(확인 못 함).
 
 ## 6. 환경 변수·시크릿 이름
 
@@ -91,3 +91,10 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 - `README.md`는 3줄뿐이라 배포·운영 설명이 없다.
 - `wrangler.jsonc` 맨 위 `$schema`는 `node_modules/wrangler/...`를 가리키지만 `package.json`에 wrangler가 없다(배포는 `npx -y wrangler@4.152.0`). 배포 단계는 이 줄을 지우고 쓰므로(`deploy.yml`) 동작 문제는 아니다.
 - 워크플로가 `npm ci`가 아니라 `npm install`을 써서 `package-lock.json`과 다른 판이 설치될 수 있다(`deploy.yml`, `weekly.yml`).
+
+## 8. 사람 손이 남는 곳
+
+- **Cloudflare 배포 토큰 만료**: `CLOUDFLARE_API_TOKEN`(GitHub Secret)의 만료일은 대시보드 로그인으로만 볼 수 있어 아직 못 봤다. 만료되면 운영 Worker는 그대로 돌고 `deploy` 잡만 실패한다 — 그때 사람이 새 토큰을 만들어 Secret을 바꾼다.
+- **크론 한도**: 계정이 Workers Free라 크론 트리거가 계정 전체 5개까지다(2026-11-25에 6번째가 거절됨, 지금 3개 사용). 크론을 늘리는 변경은 사람이 다른 Worker 크론과 함께 정한다.
+- **주인 결정만**: `POST /api/admin/reset-sleeve`(운영 장부 지움), 사전 등록 후보 장부(`backtest/candidates.json` 등) 손 수정, 가상 장부를 실제 주문으로 바꾸는 일(이 저장소에는 주문 코드·키가 없다)은 사람이 정한다.
+- **주간 연구 멈춤 감시**: `weekly`가 매주 커밋을 남겨 60일 무활동 꺼짐은 안 걸리지만, 잡이 실패하면 Worker는 옛 연구 결과로 계속 돈다 — Actions 실패 알림을 사람이 본다.
