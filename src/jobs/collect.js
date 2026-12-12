@@ -356,10 +356,18 @@ export async function krxNavBackfillTask(env, kv, now, { perTick = 3, fetcher = 
  * kv 'navgo:cur' = 마지막으로 확인한 날. 오류면 1시간(인증 오류면 하루) 쉼.
  */
 export async function krxNavDataGoKrTask(env, kv, now, { perTick = 3, fetcher = fetch } = {}) {
-  if (!env.DATA_GO_KR_KEY || krxOfficialOn(env, kv, now) || (kv['navgo:off'] || 0) > now) return false;
+  if (!env.DATA_GO_KR_KEY || (kv['navgo:off'] || 0) > now) return false;
+  const official = krxOfficialOn(env, kv, now);
   const avail = (D) => now >= kstAt(nextKrxBusinessDay(D), 13, 30);
   let last = kv['navgo:cur'];
-  if (!last) {
+  // 공식 길이 살아 있어도, 공식이 그날 NAV를 못 준 날(예: krx:off가 풀린 날의 앞날)은 data.go.kr로 메움.
+  // 공식 NAV가 이미 있는 날은 건너뜀(MAX(t)부터). 조회는 다음 날 자료가 나올 때만(하루 한 번 꼴).
+  if (official) {
+    if (last && !avail(nextKrxBusinessDay(last))) return false;
+    const row = await env.DB.prepare("SELECT MAX(t) AS t FROM signals WHERE kind = 'etf_nav'").first().catch(() => null);
+    if (!last && !row?.t) return false; // 처음부터 공식이 주는 중이면 손대지 않음
+    last = Math.max(last || 0, row?.t || 0);
+  } else if (!last) {
     const row = await env.DB.prepare("SELECT MAX(t) AS t FROM signals WHERE kind = 'etf_nav'").first().catch(() => null);
     last = row?.t || prevKrxBusinessDay(latestFinalKrxDay(now));
   }
@@ -384,7 +392,7 @@ export async function krxNavDataGoKrTask(env, kv, now, { perTick = 3, fetcher = 
       break;
     }
   }
-  if (did) { kv['navgo:cur'] = last; stmts.push(kvSetStmt(env.DB, 'navgo:cur', last)); }
+  if (did || (official && last !== kv['navgo:cur'])) { kv['navgo:cur'] = last; stmts.push(kvSetStmt(env.DB, 'navgo:cur', last)); }
   if (stmts.length) await env.DB.batch(stmts);
   if (did) await healthOk(env.DB, 'datagokr:nav');
   return did;
