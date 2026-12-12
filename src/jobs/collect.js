@@ -3,7 +3,7 @@
 // enforces daily row-read limits).
 import { DAY, HOUR, latestFinalCryptoDay, latestFinalHour, latestFinalKrxDay, nextKrxBusinessDay, prevKrxBusinessDay, kstAt, dayT } from '../core/calendar.js';
 import { fetchUpbitCandles, finalOnly, fetchUpbitTop } from '../data/upbit.js';
-import { fetchKrxDay, fetchNaverDaily, fetchDataGoKrHistory } from '../data/krx.js';
+import { fetchKrxDay, fetchNaverDaily, fetchDataGoKrHistory, fetchDataGoKrEtfDay } from '../data/krx.js';
 import { candleStmts, kvSetStmt, eventStmt, healthOk, healthErr } from '../db/store.js';
 import { CRYPTO_CORE, KRX_ETFS, KRX_STOCKS, CANDIDATE_ETFS, krxMeta, CRYPTO_MAX, RETENTION, ETF_NAV_UNIVERSE } from '../config.js';
 
@@ -347,6 +347,46 @@ export async function krxNavBackfillTask(env, kv, now, { perTick = 3, fetcher = 
   if (D !== start) { kv['navbf:cur'] = D; stmts.push(kvSetStmt(env.DB, 'navbf:cur', D)); }
   for (let i = 0; i < stmts.length; i += 500) await env.DB.batch(stmts.slice(i, i + 500));
   if (did) await healthOk(env.DB, 'krx:navbf'); // 2026-11-27: 성공도 적어야 데이터 탭이 옛 오류(✗)만 보여 주지 않음
+  return did;
+}
+
+/**
+ * 2026-12-13 (#F-026): 공식 KRX 길이 꺼졌거나 끝난 뒤, data.go.kr 키가 있으면 ETF NAV를 거기서 하루씩 이어 받음(괴리율 연구·네이버 급변 대조).
+ * 자료는 기준일 다음 영업일 13시 뒤에 나옴 → 13:30 뒤부터. 밀린 날은 틱마다 최대 3일, 20영업일 넘게 밀렸으면 그 앞은 건너뜀.
+ * kv 'navgo:cur' = 마지막으로 확인한 날. 오류면 1시간(인증 오류면 하루) 쉼.
+ */
+export async function krxNavDataGoKrTask(env, kv, now, { perTick = 3, fetcher = fetch } = {}) {
+  if (!env.DATA_GO_KR_KEY || krxOfficialOn(env, kv, now) || (kv['navgo:off'] || 0) > now) return false;
+  const avail = (D) => now >= kstAt(nextKrxBusinessDay(D), 13, 30);
+  let last = kv['navgo:cur'];
+  if (!last) {
+    const row = await env.DB.prepare("SELECT MAX(t) AS t FROM signals WHERE kind = 'etf_nav'").first().catch(() => null);
+    last = row?.t || prevKrxBusinessDay(latestFinalKrxDay(now));
+  }
+  let floor = latestFinalKrxDay(now);
+  for (let i = 0; i < 20; i++) floor = prevKrxBusinessDay(floor);
+  if (last < floor) last = floor;
+  const stmts = [];
+  let did = false;
+  for (let i = 0; i < perTick; i++) {
+    const D = nextKrxBusinessDay(last);
+    if (!avail(D)) break;
+    try {
+      const { navs, empty } = await fetchDataGoKrEtfDay(fetcher, env.DATA_GO_KR_KEY, D, ETF_NAV_UNIVERSE);
+      // 빈 날: 달력이 놓친 휴장이거나 아직 안 올라옴 → 하루 더 지나면 넘어감
+      if (empty && now < kstAt(nextKrxBusinessDay(D) + DAY, 13, 30)) break;
+      stmts.push(...navStmts(env.DB, D, navs));
+      last = D; did = true;
+    } catch (e) {
+      await healthErr(env.DB, 'datagokr:nav', e);
+      kv['navgo:off'] = now + (String(e.message) === 'DATAGOKR_AUTH' || /DATAGOKR_(20|30|31)$/.test(String(e.message)) ? DAY : HOUR);
+      stmts.push(kvSetStmt(env.DB, 'navgo:off', kv['navgo:off']));
+      break;
+    }
+  }
+  if (did) { kv['navgo:cur'] = last; stmts.push(kvSetStmt(env.DB, 'navgo:cur', last)); }
+  if (stmts.length) await env.DB.batch(stmts);
+  if (did) await healthOk(env.DB, 'datagokr:nav');
   return did;
 }
 
