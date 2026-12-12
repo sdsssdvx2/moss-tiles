@@ -97,11 +97,12 @@ export async function fetchDataGoKrHistory(fetcher, key, code, isEtf, fromT, toT
   u.searchParams.set('resultType', 'json');
   u.searchParams.set('likeSrtnCd', code);
   u.searchParams.set('beginBasDt', ymdCompact(fromT));
-  u.searchParams.set('endBasDt', ymdCompact(toT));
+  // endBasDt는 '그 날보다 작은'(미포함)으로 쓰는 서비스라 하루 뒤로 넘기고, 아래에서 toT까지만 남긴다(포함이어도 같은 결과).
+  u.searchParams.set('endBasDt', ymdCompact(toT + 86400));
   u.searchParams.set('numOfRows', '1000');
   const res = await fetcher(u.toString(), { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`DATAGOKR_HTTP_${res.status}`);
-  return parseDataGoKr(await res.json()).filter((x) => x.code === code).map((x) => x.bar).sort((a, b) => a.t - b.t);
+  return parseDataGoKr(await res.json()).filter((x) => x.code === code && x.bar.t >= fromT && x.bar.t <= toT).map((x) => x.bar).sort((a, b) => a.t - b.t);
 }
 
 /**
