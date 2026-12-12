@@ -77,9 +77,10 @@ export async function fetchKrxDay(fetcher, key, kind, dayLabelT, codes, navCodes
 }
 
 // ---------- 공공데이터포털 ----------
+// 2026-12-13 실제 호출로 확인: 옛 주소(/service/…)는 'NO_OPENAPI_SERVICE_ERROR(폐기됨)' → _V2 주소. 항목 이름은 그대로(basDt·srtnCd·mkp·hipr·lopr·clpr·trqu·trPrc, ETF는 nav·nPptTotAmt도).
 export const DATAGOKR = {
-  stock: 'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo',
-  etf: 'https://apis.data.go.kr/1160100/service/GetSecuritiesProductInfoService/getETFPriceInfo',
+  stock: 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2',
+  etf: 'https://apis.data.go.kr/1160100/GetSecuritiesProductInfoService_V2/getETFPriceInfo_V2',
 };
 export function parseDataGoKr(doc) {
   const header = doc?.response?.header;
@@ -101,6 +102,40 @@ export async function fetchDataGoKrHistory(fetcher, key, code, isEtf, fromT, toT
   const res = await fetcher(u.toString(), { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`DATAGOKR_HTTP_${res.status}`);
   return parseDataGoKr(await res.json()).filter((x) => x.code === code).map((x) => x.bar).sort((a, b) => a.t - b.t);
+}
+
+/**
+ * 2026-12-13 (#F-026): KRX Open API가 끝난 뒤 ETF NAV(괴리율 연구)를 공공데이터포털 ETF 시세에서 하루치 한 번에.
+ * 금융위원회_증권상품시세정보 getETFPriceInfo: 기준일 다음 영업일 13시 뒤 갱신. 항목 clpr(종가)·nav·trPrc(거래대금)·nPptTotAmt(순자산총액).
+ * Returns {navs:{code:{nav,c,tv,na}}, empty}. NAV나 종가가 없으면 그 종목은 뺌(앞 값으로 채우지 않음).
+ */
+export async function fetchDataGoKrEtfDay(fetcher, key, dayLabelT, navCodes) {
+  if (!key) throw new Error('DATAGOKR_NO_KEY');
+  const u = new URL(DATAGOKR.etf);
+  u.searchParams.set('serviceKey', key);
+  u.searchParams.set('resultType', 'json');
+  u.searchParams.set('basDt', ymdCompact(dayLabelT));
+  u.searchParams.set('numOfRows', '2000');
+  u.searchParams.set('pageNo', '1');
+  const res = await fetcher(u.toString(), { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`DATAGOKR_HTTP_${res.status}`);
+  const text = await res.text();
+  let doc;
+  try { doc = JSON.parse(text); } catch { throw new Error(/SERVICE_KEY|AUTH|ACCESS_DENIED/i.test(text) ? 'DATAGOKR_AUTH' : 'DATAGOKR_INVALID_JSON'); }
+  const header = doc?.response?.header;
+  if (header && header.resultCode !== '00') throw new Error(`DATAGOKR_${header.resultCode}`);
+  let items = doc?.response?.body?.items?.item || [];
+  if (!Array.isArray(items)) items = [items];
+  const want = new Set(navCodes);
+  const day = ymdCompact(dayLabelT);
+  const navs = {};
+  for (const r of items) {
+    const code = String(r.srtnCd || '');
+    if (!want.has(code) || String(r.basDt) !== day) continue;
+    const nav = num(r.nav), c = num(r.clpr), tv = num(r.trPrc), na = num(r.nPptTotAmt);
+    if (nav > 0 && c > 0) navs[code] = { nav, c, tv: Number.isFinite(tv) ? tv : null, na: Number.isFinite(na) ? na : null };
+  }
+  return { navs, empty: !items.length };
 }
 
 // ---------- Naver public chart (unofficial) ----------
