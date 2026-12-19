@@ -1,6 +1,6 @@
 {
   "etf_trend": {
-    "count": 52,
+    "count": 58,
     "seen": [
       "{\"sma\":150,\"band\":0.005,\"volTarget\":0.1,\"volN\":20}",
       "{\"sma\":220,\"band\":0,\"volTarget\":0.08,\"volN\":40}",
@@ -53,7 +53,13 @@
       "{\"sma\":200,\"band\":0,\"volTarget\":0.08,\"volN\":60}",
       "{\"sma\":200,\"band\":0.01,\"volTarget\":0.12,\"volN\":20}",
       "{\"sma\":200,\"band\":0,\"volTarget\":0.08,\"volN\":40}",
-      "{\"sma\":200,\"band\":0.005,\"volTarget\":0.12,\"volN\":60}"
+      "{\"sma\":200,\"band\":0.005,\"volTarget\":0.12,\"volN\":60}",
+      "{\"sma\":200,\"band\":0.01,\"volTarget\":0.15,\"volN\":60}",
+      "{\"sma\":150,\"band\":0.01,\"volTarget\":0.1,\"volN\":40}",
+      "{\"sma\":200,\"band\":0,\"volTarget\":0.1,\"volN\":60}",
+      "{\"sma\":200,\"band\":0,\"volTarget\":0.08,\"volN\":20}",
+      "{\"sma\":150,\"band\":0,\"volTarget\":0.12,\"volN\":60}",
+      "{\"sma\":250,\"band\":0.005,\"volTarget\":0.15,\"volN\":40}"
     ]
   },
   "etf_dip": {
