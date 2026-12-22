@@ -58,6 +58,7 @@ GitHub Actions
 | `CLOUDFLARE_API_TOKEN` | secret | D1 마이그레이션·배포 단계(`deploy.yml`) |
 | `CF_ACCOUNT_ID` | variable | `CLOUDFLARE_ACCOUNT_ID`로 전달(`deploy.yml`) |
 | `D1_ID` | variable | `wrangler.deploy.jsonc`의 D1 ID(`deploy.yml`) |
+| `CF_ACCOUNT_ID`, `D1_ID` | secret(선택) | 위 두 변수와 같은 값. 있으면 먼저 쓰고, GitHub가 공개 실행 기록에서 가린다(`deploy.yml`). 변수는 작업 실행 조건에 쓰므로 그대로 둔다 |
 
 Worker 바인딩·vars (`wrangler.jsonc`)
 
