@@ -38,6 +38,32 @@ const OVERVIEW_KV_ALL = [...new Set([...OVERVIEW_KV, ...GLANCE_KEYS])]; // 2026-
 const parseKv = (rows) => { const o = {}; for (const r of rows) { try { o[r.k] = JSON.parse(r.v); } catch { o[r.k] = r.v; } } return o; };
 const btFromRow = (r) => ({ ...r, summary: JSON.parse(r.summary) });
 
+// ---------- 2026-12-22: 화면 캐시를 만들 때마다(하루 약 86번) 도는 질의 — 같은 결과를 덜 읽고 낸다 ----------
+/**
+ * 출처별 최근 3일 건수. 예전(WHERE t >= ? GROUP BY source)은 feed_items 30일치 전체를 훑었다(기본 키가 source로 시작해서).
+ * 출처 이름을 기본 키로 하나씩 건너뛰며 찾고, 출처마다 (source, t) 범위만 센다. 최근 것이 없는 출처(n = 0)는 feedCounts()가 뺀다.
+ */
+export const FEED_COUNTS_SQL = `WITH RECURSIVE s(source) AS (
+  SELECT MIN(source) FROM feed_items
+  UNION ALL SELECT (SELECT MIN(f.source) FROM feed_items f WHERE f.source > s.source) FROM s WHERE s.source IS NOT NULL)
+SELECT s.source, (SELECT COUNT(*) FROM feed_items f WHERE f.source = s.source AND f.t >= ?1) AS n, (SELECT MAX(f.t) FROM feed_items f WHERE f.source = s.source) AS last
+FROM s WHERE s.source IS NOT NULL ORDER BY s.source`;
+export const feedCounts = (rows) => rows.filter((r) => r.n > 0);
+
+/** 최근 모의 체결 60건. 먼저 최근 RECENT_FILL_DAYS일만 읽고, 60건이 안 차면 기간 없이 다시 읽는다(시각 순 60건이라 차면 답이 같음). */
+export const RECENT_FILLS = 60;
+export const RECENT_FILL_DAYS = 14;
+const PAPER_RUNS = "run_id IN (SELECT id FROM runs WHERE mode = 'paper')"; // run_id LIKE '%:paper'는 기본 키를 못 써서 재검증 장부 체결까지 다 훑었다
+export const RECENT_FILLS_SQL = `SELECT run_id, t, sym, side, qty, price, fee, tax, pnl, reason FROM fills WHERE ${PAPER_RUNS} AND t >= ? ORDER BY t DESC, seq DESC, run_id LIMIT ${RECENT_FILLS}`;
+export const enoughFills = async (db, rows) => (rows.length >= RECENT_FILLS ? rows : (await db.prepare(RECENT_FILLS_SQL).bind(0).all()).results);
+export const REBALANCES_SQL = `SELECT run_id, COUNT(DISTINCT t) AS n FROM fills WHERE ${PAPER_RUNS} GROUP BY run_id`;
+
+/** 1시간 장부 하나의 하루 한 점(UTC 자정). 날짜를 만들어 기본 키(run_id, t)로 한 줄씩 찾는다. */
+const HOURLY_CURVE_SQL = `WITH RECURSIVE d(t) AS (
+  SELECT (MIN(t) + 86399) / 86400 * 86400 FROM equity WHERE run_id = ?1
+  UNION ALL SELECT t + 86400 FROM d WHERE t + 86400 <= (SELECT MAX(t) FROM equity WHERE run_id = ?1))
+SELECT e.run_id, e.t, e.equity, e.bench, e.invested FROM d CROSS JOIN equity e ON e.run_id = ?1 AND e.t = d.t`;
+
 /**
  * Dashboard JSON. Two D1 round trips (one batch for everything + one for the equity curves);
  * no backtest curves (the dashboard does not draw them), only the kv keys it shows.
@@ -46,15 +72,20 @@ const btFromRow = (r) => ({ ...r, summary: JSON.parse(r.summary) });
  * 모의 장부 평가액 곡선(하루 한 점). 2026-11-25 #F-014: 예전 쿼리(run_id LIKE '%:paper')는 기본 키를 못 써서 평가액 표 전체
  * (재검증 장부 포함, 11-25 2,793행)를 훑었다 → 모의 장부 id 목록으로 기본 키(run_id, t)를 따라 읽는다(같은 행, 같은 순서).
  * 모의 장부가 아닌 평가액 행·runs에 없는 ':paper' 행(운영 11-25 0행 — 평가액은 장부가 있을 때만 쓰이고 지울 때 같이 지움)은 원래도 화면에 안 쓰임.
+ * 2026-12-22: 1시간 장부(hourlyIds)는 하루 24줄을 다 읽고 한 줄만 썼다 → 첫날~마지막 날의 자정(UTC)만 기본 키로 콕 집어 읽는다(같은 줄, 같은 순서).
  */
-export async function paperCurves(db, runIds) {
+export async function paperCurves(db, runIds, hourlyIds = []) {
   const curves = {};
-  const ids = [...new Set(runIds)].sort();
+  const hourly = new Set(hourlyIds);
+  const all = [...new Set(runIds)].sort(), ids = all.filter((id) => !hourly.has(id));
+  const stmts = all.filter((id) => hourly.has(id)).map((id) => db.prepare(HOURLY_CURVE_SQL).bind(id));
   for (let i = 0; i < ids.length; i += 90) { // D1 바인딩 변수 100개 제한
     const part = ids.slice(i, i + 90);
-    const { results } = await db.prepare(`SELECT run_id, t, equity, bench, invested FROM equity WHERE run_id IN (${part.map(() => '?').join(',')}) AND (t % 86400) = 0 ORDER BY run_id, t`).bind(...part).all();
-    for (const p of results) (curves[p.run_id] ||= []).push(p);
+    stmts.push(db.prepare(`SELECT run_id, t, equity, bench, invested FROM equity WHERE run_id IN (${part.map(() => '?').join(',')}) AND (t % 86400) = 0 ORDER BY run_id, t`).bind(...part));
   }
+  if (!stmts.length) return curves;
+  for (const { results } of await db.batch(stmts)) for (const p of results) (curves[p.run_id] ||= []).push(p);
+  for (const id of hourly) curves[id]?.sort((a, b) => a.t - b.t);
   return curves;
 }
 
@@ -65,15 +96,15 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     db.prepare("SELECT id, strategy_id, mode, state, start_after, last_t FROM runs WHERE mode = 'paper'"),
     db.prepare('SELECT strategy_id, stage, label, summary, checks, paper_since, promoted_t FROM lifecycle'),
     db.prepare("SELECT strategy_id, kind, source, summary FROM backtests WHERE kind IN ('wf', 'worker')"),
-    db.prepare(`SELECT k, v FROM kv WHERE k IN (${kvIn}) OR k LIKE 'mkt:%'`).bind(...OVERVIEW_KV_ALL),
-    db.prepare("SELECT run_id, t, sym, side, qty, price, fee, tax, pnl, reason FROM fills WHERE run_id LIKE '%:paper' ORDER BY t DESC, seq DESC LIMIT 60"),
+    db.prepare(`SELECT k, v FROM kv WHERE k IN (${kvIn}) OR (k >= 'mkt:' AND k < 'mkt;')`).bind(...OVERVIEW_KV_ALL),
+    db.prepare(RECENT_FILLS_SQL).bind(now - RECENT_FILL_DAYS * DAY),
     db.prepare('SELECT * FROM data_health ORDER BY source'),
     db.prepare('SELECT t, kind, strategy_id, message FROM events ORDER BY id DESC LIMIT 40'),
     db.prepare('SELECT t, weights, notes FROM allocations ORDER BY t DESC LIMIT 12'),
-    db.prepare('SELECT source, COUNT(*) AS n, MAX(t) AS last FROM feed_items WHERE t >= ? GROUP BY source').bind(now - 3 * DAY),
+    db.prepare(FEED_COUNTS_SQL).bind(now - 3 * DAY),
     db.prepare("SELECT t, model, ok, note FROM ai_audit WHERE note IS NULL OR note NOT LIKE 'qa;%' ORDER BY id DESC LIMIT 5"),
     db.prepare("SELECT t, payload FROM feed_items WHERE source = 'fear_greed' ORDER BY t DESC LIMIT 1"),
-    db.prepare("SELECT run_id, COUNT(DISTINCT t) AS n FROM fills WHERE run_id LIKE '%:paper' GROUP BY run_id"),
+    db.prepare(REBALANCES_SQL),
     db.prepare(SECURITY_SQL),
   ]);
   const rebal = Object.fromEntries(rReb.results.map((r) => [r.run_id, r.n]));
@@ -81,14 +112,14 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
   const lc = Object.fromEntries(rLc.results.map((r) => [r.strategy_id, { ...r, checks: JSON.parse(r.checks) }]));
   const bts = rBt.results.map(btFromRow);
   const kv = parseKv(rKv.results);
-  const fills = rFills.results;
+  const fills = await enoughFills(db, rFills.results);
   const byRun = Object.fromEntries(runs.map((r) => [r.id, r]));
   const gates = gatesFrom(env);
-  // Equity curves for every paper run in ONE query. Daily points are stored at UTC midnight (KST date
+  // Equity curves for every paper run in ONE batch. Daily points are stored at UTC midnight (KST date
   // label), so `t % 86400 = 0` keeps every daily point and one point per day for hourly runs.
-  const curves = runs.length ? await paperCurves(db, runs.map((r) => r.id)) : {};
-  const strategies = [];
   const ALL = allStrategies(kv);
+  const curves = runs.length ? await paperCurves(db, runs.map((r) => r.id), ALL.filter((s) => s.timeframe === '1h').map((s) => `${s.id}:paper`)) : {};
+  const strategies = [];
   for (const s of ALL) {
     const run = byRun[`${s.id}:paper`];
     const l = lc[s.id];
@@ -159,7 +190,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
       universe: (kv['crypto:universe'] || []).map((s) => ({ sym: s, name: symName(s) })),
       sources: { krxKey: !!env.KRX_AUTH_KEY, dataGoKr: !!env.DATA_GO_KR_KEY, naver: String(env.ALLOW_UNOFFICIAL_NAVER ?? 'true') !== 'false', telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID), newsVeto: env.NEWS_VETO_PROVIDER || 'none', ai: aiLabel(env) },
       feeds: FEEDS.map((f) => ({ id: f.id, name: f.name, enabled: !f.needs || !!env[f.needs], needs: f.needs })),
-      feedCounts: rFeeds.results,
+      feedCounts: feedCounts(rFeeds.results),
       aiAudit: rAi.results,
       research: { url: !!env.RESEARCH_URL, last: kv['research:lastImport'] || null, error: kv['research:lastError'] || null, checkedAt: kv['research:checkedAt'] || null },
       health,
