@@ -14,6 +14,7 @@ import { membersView } from './core/members.js';
 import { criteriaView } from './core/criteria.js';
 import { familySignalDetail } from './strategies/family.js';
 import { withNextCheck } from './core/decision.js';
+import { labGlance, labChanges, GLANCE_KEYS, SECURITY_SQL } from './jobs/glance.js';
 
 const r4 = (x) => Math.round(x * 10000) / 10000;
 
@@ -33,6 +34,7 @@ function positionsOf(state) {
 
 // kv keys the overview needs (everything else in kv — cursors, backfill state, research trials — is skipped).
 const OVERVIEW_KV = ['family:members', 'candidates:released', 'candidates:status', 'criteria:log', 'ai:scorecard', 'ai:cross', 'decision:current', 'decision:log', 'paper:weekly', 'ai:consistency', 'research:leverage', 'variants', 'crypto:universe', 'sleeve:aggressive:stopped', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'cov:krx:1d', 'cov:crypto:1d', 'cov:crypto:1h', 'research:lastImport', 'research:lastError', 'research:checkedAt'];
+const OVERVIEW_KV_ALL = [...new Set([...OVERVIEW_KV, ...GLANCE_KEYS])]; // 2026-12-22: 맨 위 '지금 상태·할 일' 판정에 쓰는 열쇠를 더함
 const parseKv = (rows) => { const o = {}; for (const r of rows) { try { o[r.k] = JSON.parse(r.v); } catch { o[r.k] = r.v; } } return o; };
 const btFromRow = (r) => ({ ...r, summary: JSON.parse(r.summary) });
 
@@ -58,12 +60,12 @@ export async function paperCurves(db, runIds) {
 
 export async function overview(env, now = Math.floor(Date.now() / 1000)) {
   const db = env.DB;
-  const kvIn = OVERVIEW_KV.map(() => '?').join(',');
-  const [rRuns, rLc, rBt, rKv, rFills, rHealth, rEvents, rAlloc, rFeeds, rAi, rFg, rReb] = await db.batch([
+  const kvIn = OVERVIEW_KV_ALL.map(() => '?').join(',');
+  const [rRuns, rLc, rBt, rKv, rFills, rHealth, rEvents, rAlloc, rFeeds, rAi, rFg, rReb, rSec] = await db.batch([
     db.prepare("SELECT id, strategy_id, mode, state, start_after, last_t FROM runs WHERE mode = 'paper'"),
     db.prepare('SELECT strategy_id, stage, label, summary, checks, paper_since, promoted_t FROM lifecycle'),
     db.prepare("SELECT strategy_id, kind, source, summary FROM backtests WHERE kind IN ('wf', 'worker')"),
-    db.prepare(`SELECT k, v FROM kv WHERE k IN (${kvIn}) OR k LIKE 'mkt:%'`).bind(...OVERVIEW_KV),
+    db.prepare(`SELECT k, v FROM kv WHERE k IN (${kvIn}) OR k LIKE 'mkt:%'`).bind(...OVERVIEW_KV_ALL),
     db.prepare("SELECT run_id, t, sym, side, qty, price, fee, tax, pnl, reason FROM fills WHERE run_id LIKE '%:paper' ORDER BY t DESC, seq DESC LIMIT 60"),
     db.prepare('SELECT * FROM data_health ORDER BY source'),
     db.prepare('SELECT t, kind, strategy_id, message FROM events ORDER BY id DESC LIMIT 40'),
@@ -72,6 +74,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     db.prepare("SELECT t, model, ok, note FROM ai_audit WHERE note IS NULL OR note NOT LIKE 'qa;%' ORDER BY id DESC LIMIT 5"),
     db.prepare("SELECT t, payload FROM feed_items WHERE source = 'fear_greed' ORDER BY t DESC LIMIT 1"),
     db.prepare("SELECT run_id, COUNT(DISTINCT t) AS n FROM fills WHERE run_id LIKE '%:paper' GROUP BY run_id"),
+    db.prepare(SECURITY_SQL),
   ]);
   const rebal = Object.fromEntries(rReb.results.map((r) => [r.run_id, r.n]));
   const runs = rRuns.results.map((r) => ({ ...r, state: JSON.parse(r.state) }));
@@ -121,8 +124,14 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
   const sl = strategies.filter((x) => x.sleeve === 'aggressive' && x.paper);
   const slInit = sl.reduce((a, x) => a + x.paper.initial, 0), slEq = sl.reduce((a, x) => a + x.paper.equity, 0);
   const labBt = bts.map((r) => r.summary).filter((x) => x?.labTrials).sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0))[0];
+  // 2026-12-22: 첫 화면 맨 위 세 칸(지금 상태·오늘 바뀐 것·할 일). 읽기만 함 — 이미 읽은 장부·기록으로 만든다.
+  const books = strategies.map((s) => ({ id: s.id, name: s.name, label: s.profile, family: !!s.memberKey, bench: s.benchmarkOnly, closed: s.closed, timeframe: s.timeframe, state: byRun[`${s.id}:paper`]?.state })).filter((b) => b.state && !b.closed);
+  const glance = {
+    ...labGlance({ kv, healthRows: health, security: rSec.results, halted: books.filter((b) => b.family && b.state.halted).map((b) => b.label), now }),
+    changes: labChanges({ books, fills: fills.map((f) => ({ ...f, name: symName(f.sym) })), decision: kv['decision:current'] || null, decisionLog: kv['decision:log'] || [], now }),
+  };
   return {
-    now, paperOnly: true, liveOrders: false, version: '2.2.0',
+    now, glance, paperOnly: true, liveOrders: false, version: '2.2.0',
     honesty: {
       freshFrom: Math.min(...runs.map((r) => r.state?.startT).filter(Boolean)) || null,
       labTrials: labBt?.labTrials ?? null, luckSharpe: labBt?.luckSharpe ?? null,
