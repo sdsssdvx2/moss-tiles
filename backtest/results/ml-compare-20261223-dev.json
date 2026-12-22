@@ -1,0 +1,270 @@
+{
+ "prereg": "backtest/ML-PREREG-20261223.md",
+ "dataHash": "42301af43b75de01",
+ "devFrom": "2014-10-02",
+ "devTo": "2024-01-08",
+ "holdoutFrom": "2024-01-09",
+ "folds": [
+  {
+   "trainTo": "2018-11-23",
+   "from": "2018-11-26",
+   "to": "2019-12-03",
+   "samples": 149
+  },
+  {
+   "trainTo": "2019-12-03",
+   "from": "2019-12-04",
+   "to": "2020-12-09",
+   "samples": 200
+  },
+  {
+   "trainTo": "2020-12-09",
+   "from": "2020-12-10",
+   "to": "2021-12-16",
+   "samples": 250
+  },
+  {
+   "trainTo": "2021-12-16",
+   "from": "2021-12-17",
+   "to": "2022-12-23",
+   "samples": 300
+  },
+  {
+   "trainTo": "2022-12-23",
+   "from": "2022-12-26",
+   "to": "2024-01-04",
+   "samples": 381
+  },
+  {
+   "trainTo": "2024-01-04",
+   "from": "2024-01-05",
+   "to": "2024-01-08",
+   "samples": 482
+  }
+ ],
+ "totalTrials": 6,
+ "models": {
+  "ml_ridge_v1": {
+   "chosen": {
+    "lambda": 0.03
+   },
+   "perPeriodSharpe": [
+    -0.003040676188601759,
+    0.0009394046182395391,
+    0.0020699665745624062
+   ],
+   "trials": [
+    {
+     "hp": {
+      "lambda": 3
+     },
+     "totalReturn": -0.0147,
+     "cagr": -0.0029,
+     "mdd": 0.1119,
+     "sharpe": -0.0483,
+     "trades": 46,
+     "exposure": 0.4744,
+     "byFold": [
+      -1.074,
+      0.2231,
+      0.3893,
+      -1.4372,
+      1.3638,
+      0
+     ]
+    },
+    {
+     "hp": {
+      "lambda": 0.3
+     },
+     "totalReturn": -0.0011,
+     "cagr": -0.0002,
+     "mdd": 0.0962,
+     "sharpe": 0.0149,
+     "trades": 53,
+     "exposure": 0.4552,
+     "byFold": [
+      -0.3051,
+      0.1469,
+      0.3893,
+      -1.1962,
+      0.9973,
+      0
+     ]
+    },
+    {
+     "hp": {
+      "lambda": 0.03
+     },
+     "totalReturn": 0.0026,
+     "cagr": 0.0005,
+     "mdd": 0.1036,
+     "sharpe": 0.0329,
+     "trades": 49,
+     "exposure": 0.46,
+     "byFold": [
+      -1.026,
+      0.6875,
+      0.3256,
+      -1.442,
+      1.2147,
+      0
+     ]
+    }
+   ],
+   "honest": {
+    "picks": [
+     {
+      "lambda": 3
+     },
+     {
+      "lambda": 0.3
+     },
+     {
+      "lambda": 0.03
+     },
+     {
+      "lambda": 0.03
+     },
+     {
+      "lambda": 0.3
+     },
+     {
+      "lambda": 0.03
+     }
+    ],
+    "totalReturn": -0.0171,
+    "cagr": -0.0034,
+    "mdd": 0.1036,
+    "sharpe": -0.0693,
+    "trades": 54,
+    "exposure": 0.4423
+   },
+   "trades": 49
+  },
+  "ml_gbt_v1": {
+   "chosen": {
+    "trees": 180
+   },
+   "perPeriodSharpe": [
+    0.015304996049492522,
+    0.020211800835468228,
+    0.03480616589634858
+   ],
+   "trials": [
+    {
+     "hp": {
+      "trees": 20
+     },
+     "totalReturn": 0.0459,
+     "cagr": 0.0088,
+     "mdd": 0.0722,
+     "sharpe": 0.243,
+     "trades": 46,
+     "exposure": 0.4491,
+     "byFold": [
+      -0.4131,
+      0.3951,
+      0.9326,
+      -0.8163,
+      1.6759,
+      0
+     ]
+    },
+    {
+     "hp": {
+      "trees": 60
+     },
+     "totalReturn": 0.06,
+     "cagr": 0.0114,
+     "mdd": 0.0603,
+     "sharpe": 0.3209,
+     "trades": 55,
+     "exposure": 0.4457,
+     "byFold": [
+      -0.9131,
+      0.9301,
+      0.8602,
+      -0.6682,
+      1.3161,
+      0
+     ]
+    },
+    {
+     "hp": {
+      "trees": 180
+     },
+     "totalReturn": 0.1058,
+     "cagr": 0.0198,
+     "mdd": 0.0603,
+     "sharpe": 0.5525,
+     "trades": 59,
+     "exposure": 0.4492,
+     "byFold": [
+      -0.1398,
+      0.9301,
+      1.0849,
+      -0.5546,
+      1.6035,
+      0
+     ]
+    }
+   ],
+   "honest": {
+    "picks": [
+     {
+      "trees": 20
+     },
+     {
+      "trees": 180
+     },
+     {
+      "trees": 180
+     },
+     {
+      "trees": 180
+     },
+     {
+      "trees": 180
+     },
+     {
+      "trees": 180
+     }
+    ],
+    "totalReturn": 0.0998,
+    "cagr": 0.0188,
+    "mdd": 0.0603,
+    "sharpe": 0.5279,
+    "trades": 59,
+    "exposure": 0.4471
+   },
+   "trades": 59
+  }
+ },
+ "rules": {
+  "etf_trend_v1": {
+   "totalReturn": 0.0641,
+   "cagr": 0.0122,
+   "mdd": 0.1002,
+   "sharpe": 0.2957,
+   "trades": 40,
+   "exposure": 0.4932
+  },
+  "etf_voltarget_v1": {
+   "totalReturn": 0.1527,
+   "cagr": 0.0281,
+   "mdd": 0.0928,
+   "sharpe": 0.5403,
+   "trades": 47,
+   "exposure": 0.5584
+  },
+  "krx_bh_v1": {
+   "totalReturn": 0.427,
+   "cagr": 0.0719,
+   "mdd": 0.3434,
+   "sharpe": 0.4682,
+   "trades": 6,
+   "exposure": 0.9784
+  }
+ }
+}
