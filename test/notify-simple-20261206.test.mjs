@@ -212,5 +212,6 @@ test('known device kind + network login is recorded but not sent; first-seen is 
 
 test('first screen: old-bot card answers site / what we collect / what is missing; notify card has the style choice', () => {
   const html = dashboardHtml();
-  for (const w of ['이 연구실로 합쳐졌어요', 'family-invest-krx-paper-256fe555dc.joj2035.workers.dev', '지금 모으는 것', '국내 장중 실시간 시세', '실제 주문', 'name="style" value="simple"', "style:fd.get('style')"]) assert.ok(html.includes(w), w);
+  for (const w of ['이 연구실로 합쳐졌어요', '지금 모으는 것', '국내 장중 실시간 시세', '실제 주문', 'name="style" value="simple"', "style:fd.get('style')"]) assert.ok(html.includes(w), w);
+  assert.doesNotMatch(html, /[a-z0-9-]+\.workers\.dev/); // 2026-12-23: 공개 저장소라 계정 이름이 든 주소는 화면 코드에 두지 않는다
 });
