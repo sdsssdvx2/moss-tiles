@@ -54,16 +54,19 @@ test('validateSettings keeps the stored style when an old form leaves it out; re
   assert.equal((await notifyStatus(env)).settings.style, 'detail');
 });
 
-test("'오늘 한 줄': family accounts first (won + %), holdings, top lab account labelled fake money/days/trades, at most 5 lines", async () => {
+test("'오늘 한 줄': family accounts first (won + %), holdings, top lab account labelled fake money/days/trades; 2026-12-22: status · what changed · to-do come first", async () => {
   const { env } = tgEnv();
   await seedRuns(env);
   const now = kst('2026-12-07', '08:40');
   const t = await dailyBriefText(env, now);
   const lines = t.split('\n');
-  assert.ok(lines.length <= 5, t);
+  assert.ok(lines.length <= 7, t);
   assert.match(lines[0], /오늘 한 줄 · 12월 7일\(월\) · 가짜 돈, 실제 주문 없음/);
-  assert.match(lines[1], /가족 계좌\(본인 10만·어머니 100만\): 지금 합계 1,100,000원 · 처음부터 ±0원\(\+0\.0%\) · 최근 7일 ±0원 · 지난 거래일\(12\/4\) ±0원/);
-  assert.match(lines[2], /들고 있는 것: 없음 — 전부 현금/);
+  assert.match(lines[1], /지금 상태: /);
+  assert.match(lines[2], /바뀐 것\(12\/4부터\): 가족 계좌 그대로\(±0원\) · 사고판 것 없음/);
+  assert.match(lines[3], /할 일: /);
+  assert.match(lines[4], /가족 계좌\(본인 10만·어머니 100만\): 지금 합계 1,100,000원 · 처음부터 ±0원\(\+0\.0%\) · 최근 7일 ±0원/);
+  assert.match(lines[5], /들고 있는 것: 없음 — 전부 현금/);
   assert.match(t, /연구용 모의 계좌 1개 중 지금 수익률 1등: .+ \+46\.8% \(가짜 돈 1,000만 원으로 18일째 굴리는 중 · 거래 1번 · 기간·거래가 적어 운일 수 있음\)/);
   assert.doesNotMatch(t, /샤프|낙폭|TR|sleeve|_v1/);
 });
@@ -78,10 +81,10 @@ test("'오늘 한 줄': a family holding and a trade show up; a gain is in won; 
   await env.DB.prepare("INSERT INTO data_health (source, last_ok, last_err, err) VALUES ('krx:etf', ?, ?, 'x')").bind(now - 3 * 86400, now - 3600).run();
   const t = await dailyBriefText(env, now);
   assert.match(t, /처음부터 \+3,000원/);
-  assert.match(t, /지난 거래일\(12\/4\) \+2,000원/);
+  assert.match(t, /바뀐 것\(12\/4부터\): 가족 계좌 \+2,000원/);
   assert.match(t, /들고 있는 것: .+\(본인\)/);
-  assert.match(t, /12\/4 이후 사고판 것: 가족 계좌 1번/);
-  assert.match(t, /자료가 잘 안 들어오는 곳 1개\(krx:etf\)/);
+  assert.match(t, /가짜 돈으로 사고판 것: 가족 1번, 연구용 없음/);
+  assert.match(t, /자료가 잘 안 들어오는 곳 1개\(국내 ETF 시세\(KRX\)\)/);
 });
 
 test('simple 08:40 summary = the brief; detail = the old summary; queued events ride along and are closed', async () => {

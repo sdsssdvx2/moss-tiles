@@ -35,8 +35,8 @@ test('daily summary: only failures from the last 2 days are listed as data probl
   DB.raw.prepare("INSERT INTO data_health (source, last_ok, last_err, err, ok_count, err_count) VALUES ('krx:navbf', NULL, ?, 'KRX_AUTH', 0, 1), ('feed:news_kr', ?, ?, 'NEWS_HTTP_503', 1, 1)")
     .run(now - 4 * DAY, now - 3 * 3600, now - 3600);
   const text = await dailySummaryText({ DB }, now);
-  assert.match(text, /데이터 문제: feed:news_kr/);
-  assert.doesNotMatch(text, /krx:navbf/);
+  assert.match(text, /못 받은 자료: 뉴스 제목\(한국어\)/);
+  assert.doesNotMatch(text, /krx:navbf|ETF 기준가/);
 });
 
 test('AI prompt: a very long fact list never cuts off the question', async () => {

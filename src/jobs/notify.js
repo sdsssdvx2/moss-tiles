@@ -7,6 +7,9 @@ import { lifecycleAll, getRuns, kvAll, kvSetStmt } from '../db/store.js';
 import { allStrategies } from '../strategies/index.js';
 import { ymd } from '../core/calendar.js';
 import { symName } from '../config.js';
+import { alertText } from './alert-text.js';
+import { labGlance, SECURITY_SQL } from './glance.js';
+import { sourceName } from '../ui/words.js';
 import { parseSettings, dueSummaries, eventRoute, migrateLegacyGuard, nextSummaries, DEFAULTS, validateSettings } from '../core/notify-schedule.js';
 
 export const QUEUED = 2; // events.notified: 0 = new, 1 = done, 2 = waiting for the next summary
@@ -55,6 +58,7 @@ export async function notifyPending(env, { fetcher = fetch, max = 5, kv = null, 
   const { results } = await env.DB.prepare('SELECT id, t, kind, strategy_id, message FROM events WHERE notified = 0 ORDER BY id LIMIT 30').all();
   if (!results.length) return 0;
   const done = []; const queue = [];
+  const byId = results.some((e) => e.strategy_id) ? Object.fromEntries(allStrategies(kv || {}).map((s) => [s.id, s])) : {}; // 쉬는 계좌 이름(보낼 글에만 씀)
   let sent = 0;
   for (const e of results) {
     if (!telegramReady(env)) { done.push(e.id); continue; }
@@ -64,7 +68,7 @@ export async function notifyPending(env, { fetcher = fetch, max = 5, kv = null, 
     // 2026-12-06: security(로그인 알림)는 한 틱 5건 한도에 안 묶임
     if (route === 'queue' || (sent >= max && e.kind !== 'security')) { (settings.summaryTimes.length ? queue : done).push(e.id); continue; }
     let ok = false;
-    try { ok = await sendTelegram(env, `${testActive(kv, now, e.t) ? TEST_PREFIX : ''}[모의투자봇] ${e.message}`, fetcher); } catch { ok = false; }
+    try { ok = await sendTelegram(env, `${testActive(kv, now, e.t) ? TEST_PREFIX : ''}[모의투자봇] ${alertText(e, { strategy: byId[e.strategy_id] || null })}`, fetcher); } catch { ok = false; }
     if (!ok) break; // Telegram down: leave this and later events for the next tick
     sent++; done.push(e.id);
   }
@@ -78,7 +82,8 @@ const pct = (x) => `${x >= 0 ? '+' : ''}${(Math.round(x * 1000) / 10).toFixed(1)
 // ---------- 2026-12-06 #F-024: 알림 '간단히' — 하루 한 통 '오늘 한 줄' ----------
 // 사용자 원문(12-06): "더 간단하고 중요한 정보만(가상 수익률 등) 보내는게 어떨까?" / 11-30: "실제 가상 돈은 여전히 그대로 10만원 100만원에서 그대로인데"
 // → 첫 줄은 가족 계좌(본인·어머니). 연구 계좌 32개는 합치지 않고, 지금 수익률이 가장 높은 하나만 '가짜 돈·N일째·거래 N번'과 함께(#F-023).
-// 읽기만 함(장부·평가를 안 바꿈). 5줄 안(밤사이 미뤄진 주간 결론·고장 알림이 있을 때만 그 줄이 덧붙음).
+// 읽기만 함(장부·평가를 안 바꿈). 밤사이 미뤄진 주간 결론·고장 알림이 있을 때만 그 줄이 덧붙음.
+// 2026-12-22: 맨 위 세 줄을 '지금 상태 · 바뀐 것 · 할 일'로. 판정은 첫 화면과 같은 곳(glance.js)에서 하고, 고장·확인할 것이 있으면 '할 일: 없어요'라고 쓰지 않는다.
 export const TEST_KEY = 'test:until'; // 주인이 켜는 '시험 중' 표시(최대 30분): 그동안 나가는 모든 봇 글 첫 줄에 '(시험)'
 export const TEST_PREFIX = '(시험 — 무시하세요) ';
 // 12-06 레드팀: 비밀번호를 훔친 사람이 로그인한 뒤 시험 표시를 켜 자기 로그인 알림을 '시험'으로 꾸미지 못하게,
@@ -93,7 +98,21 @@ const mdK = (t) => { const d = new Date((t + 9 * 3600) * 1000); return `${d.getU
 export const isFamily = (s) => !!(s.memberKey || /^family_/.test(s.id));
 const plainName = (n) => String(n || '').replace(/\s*\(.*\)$/, '').replace(/^[^:]{1,12}:\s*/, ''); // '레버리지 비교: …' 같은 내부 꼬리표도 뗌
 
-export async function dailyBriefText(env, now, { queued = [], kv: given = null } = {}) {
+const LIGHT = { ok: '🟢', watch: '🟡', wait: '🟡', look: '🟢', act: '🔴' };
+const TODO_MARK = { ok: '✅', watch: '🟡', wait: '🟡', look: '🔎', act: '🔧' };
+/** 봇 요약 맨 위의 '지금 상태'와 '할 일' 두 줄(첫 화면과 같은 판정). 상태를 못 읽으면 '없어요'가 아니라 '확인 못 함'. */
+export async function glanceLines(env, kv, now, { halted = [], fromCron = false } = {}) {
+  try {
+    const [{ results: healthRows }, { results: security }] = await Promise.all([
+      env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all(), env.DB.prepare(SECURITY_SQL).all()]);
+    const g = labGlance({ kv, healthRows, security, halted, now, fromCron });
+    const list = (a, n = 2) => (a.length ? ` — ${a.slice(0, n).join(' / ')}${a.length > n ? ` 외 ${a.length - n}개` : ''}` : '');
+    const light = g.level === 'look' && g.stateLines.length ? '🟡' : LIGHT[g.level];
+    return { state: `${light} 지금 상태: ${g.state}${list(g.stateLines)}`, todo: `${TODO_MARK[g.level]} 할 일: ${g.todo}${g.level === 'ok' ? '' : list(g.todoLines)}`, notes: g.notes, glance: g };
+  } catch { return { state: '🟡 지금 상태: 확인하지 못했어요', todo: '🟡 할 일: 아직 알 수 없어요 — 화면에서 다시 봐 주세요', notes: [], glance: null }; }
+}
+
+export async function dailyBriefText(env, now, { queued = [], kv: given = null, fromCron = false } = {}) {
   const kv = given || await kvAll(env.DB);
   const lc = await lifecycleAll(env.DB);
   const runs = Object.fromEntries((await getRuns(env.DB)).filter((r) => r.mode === 'paper').map((r) => [r.strategy_id, r]));
@@ -103,6 +122,8 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null }
   // 가족 계좌
   const fam = strats.filter((s) => isFamily(s) && !s.closed && runs[s.id]);
   let since = now - 86400;
+  const top = await glanceLines(env, kv, now, { fromCron, halted: fam.filter((s) => runs[s.id].state.halted).map((s) => s.profile || plainName(s.name)) });
+  let famMove = null; // '바뀐 것' 줄에 쓸 가족 계좌 변화
   if (fam.length) {
     let eq = 0, init = 0, prevBar = 0, week = 0, lastT = 0;
     for (const s of fam) {
@@ -115,7 +136,8 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null }
     }
     if (lastT) since = lastT;
     const who = fam.map((s) => `${s.profile || plainName(s.name)} ${manwon(runs[s.id].state.initialCash)}`).join('·');
-    lines.push(`💰 가족 계좌(${who}): 지금 합계 ${Math.round(eq).toLocaleString('ko-KR')}원 · 처음부터 ${won(eq - init)}(${pct(init ? eq / init - 1 : 0)}) · 최근 7일 ${won(week)}${lastT ? ` · 지난 거래일(${mdU(lastT)}) ${won(prevBar)}` : ''}`);
+    if (lastT) famMove = `가족 계좌 ${Math.round(prevBar) === 0 ? '그대로(±0원)' : won(prevBar)}`;
+    lines.push(`💰 가족 계좌(${who}): 지금 합계 ${Math.round(eq).toLocaleString('ko-KR')}원 · 처음부터 ${won(eq - init)}(${pct(init ? eq / init - 1 : 0)}) · 최근 7일 ${won(week)}`);
     const held = [];
     // 장부의 pos = { 종목: { qty, cost, entryT } } (12-06 운영 자료로 확인 — 숫자만 오는 옛 모양도 받음)
     const qtyOf = (q) => (typeof q === 'number' ? q : Number(q?.qty) || 0);
@@ -124,17 +146,20 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null }
   } else lines.push('💰 가족 계좌: 아직 없어요(연구실 [가족] 탭에서 만들어요).');
 
   // 사고판 것(가족 계좌의 마지막 거래일 이후 — 국내는 하루 늦게 들어오므로)
+  let trades = '사고판 것은 확인하지 못했어요';
   try {
     const { results } = await env.DB.prepare("SELECT run_id, COUNT(*) AS n FROM fills WHERE t >= ? AND run_id LIKE '%:paper' GROUP BY run_id").bind(since).all();
     const byId = Object.fromEntries(strats.map((s) => [s.id, s]));
-    let famN = 0, labN = 0; const labNames = [];
+    let famN = 0, labN = 0;
     for (const r of results || []) {
       const s = byId[String(r.run_id).replace(/:paper$/, '')];
       if (!s || s.benchmarkOnly) continue;
-      if (isFamily(s)) famN += r.n; else { labN += r.n; labNames.push(plainName(s.name)); }
+      if (isFamily(s)) famN += r.n; else labN += r.n;
     }
-    if (famN || labN) lines.push(`🔁 ${mdU(since)} 이후 사고판 것: 가족 계좌 ${famN ? `${famN}번` : '없음'} · 연구 계좌 ${labN}번${labNames.length ? `(${labNames.slice(0, 2).join(', ')}${labNames.length > 2 ? ` 외 ${labNames.length - 2}개` : ''})` : ''}`);
-  } catch { /* 줄 하나 빠질 뿐 */ }
+    trades = famN || labN ? `가짜 돈으로 사고판 것: 가족 ${famN ? `${famN}번` : '없음'}, 연구용 ${labN ? `${labN}번` : '없음'}` : '사고판 것 없음';
+  } catch { /* 위 '확인하지 못했어요' 그대로 */ }
+  lines.splice(1, 0, top.state, `🔄 바뀐 것(${mdU(since)}부터): ${[famMove, trades].filter(Boolean).join(' · ')}`, top.todo);
+  for (const n of top.notes) lines.push(`⏸️ ${n}`);
 
   // 연구 계좌 중 지금 수익률이 가장 높은 것(대시보드 topAccount와 같은 거르기)
   const lab = strats.filter((s) => runs[s.id] && !s.benchmarkOnly && !s.sleeve && !s.closed && !isFamily(s) && lc[s.id]?.stage !== 'retired');
@@ -150,21 +175,23 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null }
   try {
     const { results } = await env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all();
     const bad = (results || []).filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400);
-    if (bad.length) lines.push(`⚠️ 자료가 잘 안 들어오는 곳 ${bad.length}개(${bad.slice(0, 3).map((b) => b.source).join(', ')}) — 위 숫자가 늦을 수 있어요`);
+    if (bad.length) lines.push(`⚠️ 자료가 잘 안 들어오는 곳 ${bad.length}개(${bad.slice(0, 3).map((b) => sourceName(b.source)).join(', ')}) — 위 숫자가 늦을 수 있어요`);
   } catch { /* 줄 하나 빠질 뿐 */ }
-  for (const e of queued.slice(0, 5)) lines.push(`🔔 ${e.message}`);
+  for (const e of queued.slice(0, 5)) lines.push(`🔔 ${alertText(e, { todo: false, strategy: strats.find((s) => s.id === e.strategy_id) || null })}`);
   if (queued.length > 5) lines.push(`🔔 외 ${queued.length - 5}건(연구실 [기록] 탭)`);
   return lines.join('\n');
 }
 
-export async function dailySummaryText(env, now, { settings = parseSettings(null), queued = [] } = {}) {
+export async function dailySummaryText(env, now, { settings = parseSettings(null), queued = [], fromCron = false } = {}) {
   const lc = await lifecycleAll(env.DB);
   const runs = Object.fromEntries((await getRuns(env.DB)).map((r) => [r.strategy_id + ':' + r.mode, r]));
   const kv = await kvAll(env.DB);
   const d = kv['decision:current'];
-  const lines = [`📊 모의투자 하루 요약 (${ymd(now + 9 * 3600)})`, '※ 가상 돈입니다. 실제 주문은 하지 않습니다.', '※ 장부 숫자는 그날 변화가 아니라 각 장부를 시작한 날부터 쌓인 결과예요. 0.0%는 대개 규칙상 사는 조건이 안 맞아 현금으로 기다리는 장부예요.', ''];
+  const top = await glanceLines(env, kv, now, { fromCron });
+  const lines = [`📊 모의투자 하루 요약 (${ymd(now + 9 * 3600)})`, top.state, top.todo, '', '※ 가상 돈입니다. 실제 주문은 하지 않습니다.', '※ 장부 숫자는 그날 변화가 아니라 각 장부를 시작한 날부터 쌓인 결과예요. 0.0%는 대개 규칙상 사는 조건이 안 맞아 현금으로 기다리는 장부예요.', ''];
   if (d?.headline) lines.push(`📌 결론: ${d.headline}`, d.connect?.text || '', `(${d.disclaimer})`, '', '자세히(장부별 숫자, 읽지 않아도 됨):');
-  for (const s of allStrategies(kv)) {
+  const strats = allStrategies(kv);
+  for (const s of strats) {
     const r = runs[`${s.id}:paper`];
     const l = lc[s.id];
     if (!r || s.closed) continue;
@@ -177,12 +204,12 @@ export async function dailySummaryText(env, now, { settings = parseSettings(null
     const { results } = await env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all();
     // 2026-11-23: 오래전 한 번 실패하고 꺼진 출처(예: krx:navbf 11-19)가 매일 '데이터 문제'로 찍히지 않게 최근 2일 실패만
     const bad = results.filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400);
-    if (bad.length) { lines.push('', `⚠️ 데이터 문제: ${bad.map((b) => b.source).join(', ')}`); dataLine = true; }
+    if (bad.length) { lines.push('', `⚠️ 못 받은 자료: ${bad.map((b) => sourceName(b.source)).join(', ')}`); dataLine = true; }
   }
   const ev = queued.filter((e) => !(dataLine && e.kind === 'data_error'));
   if (ev.length) {
     lines.push('', `🔔 지난 요약 뒤 알림 ${ev.length}건`);
-    for (const e of ev.slice(0, 15)) lines.push(`· ${e.message}`);
+    for (const e of ev.slice(0, 15)) lines.push(`· ${alertText(e, { todo: false, strategy: strats.find((s) => s.id === e.strategy_id) || null })}`);
     if (ev.length > 15) lines.push(`· 외 ${ev.length - 15}건 (대시보드 '기록' 탭)`);
   }
   return lines.join('\n');
@@ -227,9 +254,9 @@ export async function scheduledSummary(env, now, { fetcher = fetch } = {}) {
   const claimed = await casSent(env, sentRaw, next, now);
   if (claimed === null) return null;
   return (async () => {
-    const { results: queued } = await env.DB.prepare(`SELECT id, kind, message FROM events WHERE notified = ${QUEUED} ORDER BY id LIMIT 200`).all();
+    const { results: queued } = await env.DB.prepare(`SELECT id, kind, strategy_id, message FROM events WHERE notified = ${QUEUED} ORDER BY id LIMIT 200`).all();
     // 2026-12-06 #F-024: '간단히'면 '오늘 한 줄', '자세히'면 예전 하루 요약 그대로
-    const body = settings.style === 'simple' ? await dailyBriefText(env, now, { queued }) : await dailySummaryText(env, now, { settings, queued });
+    const body = settings.style === 'simple' ? await dailyBriefText(env, now, { queued, fromCron: true }) : await dailySummaryText(env, now, { settings, queued, fromCron: true });
     const text = (testActive(test, now) ? TEST_PREFIX : '') + body;
     let ok = false;
     try { ok = await sendTelegram(env, text, fetcher); } catch { ok = false; }
@@ -294,7 +321,7 @@ export async function notifyTest(env, mode, now = Math.floor(Date.now() / 1000),
   if (!telegramReady(env)) return { sent: false, error: '텔레그램이 아직 연결되지 않았습니다 (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)' };
   if (mode === 'summary') {
     const { settings } = await readNotifyKv(env);
-    const { results: queued } = await env.DB.prepare(`SELECT id, kind, message FROM events WHERE notified = ${QUEUED} ORDER BY id LIMIT 200`).all();
+    const { results: queued } = await env.DB.prepare(`SELECT id, kind, strategy_id, message FROM events WHERE notified = ${QUEUED} ORDER BY id LIMIT 200`).all();
     const body = settings.style === 'simple' ? await dailyBriefText(env, now, { queued }) : await dailySummaryText(env, now, { settings, queued });
     return { sent: await sendTelegram(env, '[미리보기] ' + body, fetcher) };
   }

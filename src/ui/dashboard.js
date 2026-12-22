@@ -4,6 +4,8 @@
 //   benchmark line #B0782A / dark #B98436   (dashed = secondary encoding)
 //   Korean convention for P&L text: 상승 빨강 #C8322F, 하락 파랑 #2563C9 (always with +/- sign)
 
+import { SOURCE_NAMES } from './words.js';
+
 const CSS = `
 :root{--bg:#F6F3EC;--card:#FFFFFF;--ink:#1E1B2E;--ink2:#4A4658;--muted:#7D7889;--line:#E7E1D5;--brand:#5B4FD6;--brand-soft:#ECE9FC;--bench:#B0782A;--up:#C8322F;--down:#2563C9;--ok:#1F8A5B;--warn:#B26A00;--bad:#B4232C;--chip:#F1EDE4;--shadow:0 1px 2px rgba(30,27,46,.06),0 4px 16px rgba(30,27,46,.05)}
 @media (prefers-color-scheme:dark){:root{--bg:#141320;--card:#1D1B2B;--ink:#F1EFF8;--ink2:#C9C5D6;--muted:#9590A6;--line:#2E2B40;--brand:#8478EE;--brand-soft:#2A2650;--bench:#B98436;--up:#F0625D;--down:#5B95F0;--ok:#4CC08A;--warn:#E3A33A;--bad:#F06A6A;--chip:#26233A;--shadow:none}}
@@ -58,6 +60,7 @@ button.danger{background:none;border:1px solid var(--bad);color:var(--bad);borde
 @media (max-width:520px){.books{grid-template-columns:1fr}}
 .famc .big{font-size:22px;font-weight:800;letter-spacing:-.4px;white-space:nowrap}.capbar{position:relative;margin-top:10px}.capbar .cap{position:absolute;top:-3px;width:2px;height:14px;margin-left:-1px;background:var(--ink);border-radius:1px}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-left:6px;visibility:hidden}.spin.on{visibility:visible}@keyframes sp{to{transform:rotate(360deg)}}
+.glance{padding:4px 16px;word-break:keep-all;overflow-wrap:anywhere}.glance .g{padding:13px 0;border-top:1px solid var(--line)}.glance .g:first-of-type{border-top:0}.glance .q{font-size:12.5px;font-weight:700;color:var(--muted)}.glance .a{font-size:20px;font-weight:800;letter-spacing:-.4px;line-height:1.35;margin-top:1px}.glance .a i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:var(--muted)}.glance .a.ok i{background:var(--ok)}.glance .a.warn i{background:var(--warn)}.glance .a.bad i{background:var(--bad)}.glance .a.ok{color:var(--ok)}.glance .a.warn{color:var(--warn)}.glance .a.bad{color:var(--bad)}.glance ul{margin:4px 0 0;padding:0;list-style:none}.glance li{font-size:14.5px;color:var(--ink);padding:2px 0}.glance li.s{color:var(--ink2);font-size:13.5px}
 .skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--chip),var(--line),var(--chip));background-size:200% 100%;animation:sk 1.2s ease-in-out infinite;margin:8px 0}@keyframes sk{to{background-position:-200% 0}}
 .nf{display:grid;gap:12px;margin-top:6px}.nf .lbl{font-size:12.5px;font-weight:700;color:var(--ink2);margin-bottom:4px}
 .nf select{font:inherit;font-size:15px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:42px}
@@ -82,7 +85,7 @@ const THEME_HEAD = `<script data-theme>(function(){var d=document.documentElemen
 const JS = String.raw`
 const $=(s,r=document)=>r.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // #F-021 ④ (2026-12-06): 출처 id·오류 코드는 저장값 그대로 두고, 화면에만 사람 말로(모르는 id·코드는 원래 값 그대로).
-const SRCN={'cand:naver':'네이버 차트(예비 시세)','feed:crypto_global':'코인 시장 전체 지표','feed:dart':'DART 전자공시','feed:fear_greed':'코인 공포·탐욕 지수','feed:macro':'세계 지표(금리·환율 등)','feed:news_kr':'뉴스 제목(한국어)','feed:newsletter':'뉴스레터','krx:etf':'국내 ETF 시세(KRX)','krx:navbf':'ETF 기준가(KRX)','krx:stock':'국내 주식 시세(KRX)','krx:index':'국내 지수(KRX)','mkt:derivs':'선물 지표(펀딩비 등)','mkt:notices':'거래소 공지','mkt:premium':'김프·가격 차이','mkt:upbit_flags':'업비트 유의·주의 종목','upbit:1d':'업비트 일봉','upbit:1h':'업비트 1시간봉','upbit:universe':'업비트 수집 대상 고르기'};
+const SRCN=${JSON.stringify(SOURCE_NAMES)};
 const srcName=id=>SRCN[id]||(String(id).startsWith('feed:newsletter:')?'뉴스레터('+String(id).slice(16)+')':String(id));
 const HTTPW={400:'요청이 잘못됨',401:'로그인 필요',403:'접속 거부',404:'주소 없음',429:'요청이 너무 잦음',500:'내부 오류',502:'일시 장애',503:'일시 장애',504:'응답 시간 초과',520:'오류',522:'연결 시간 초과',524:'응답 시간 초과',525:'보안 연결 실패'};
 const ORGW={BINANCE:'바이낸스',UPBIT:'업비트',BITHUMB:'빗썸',NEWS:'뉴스',NAVER:'네이버',COINBASE:'코인베이스',HYPERLIQUID:'Hyperliquid'};
@@ -174,6 +177,19 @@ function plainData(d){if(!d||!Array.isArray(d.strategies))return d;const L={};
     return t.replace(/백테스트 미통과/g,'과거 검증 못 넘음').replace(/\bDANGER\b/g,'위험').replace(/\bWARNING\b/g,'경고')};
   const w=v=>typeof v==='string'?PLAIN(v):Array.isArray(v)?v.map(w):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)])):v;
   return w(d)}
+// 2026-12-22: 맨 위 세 칸 — 지금 상태 · 오늘 바뀐 것 · 할 일. 판정은 서버(src/jobs/glance.js), 여기서는 '이 화면의 자료가 믿을 만큼 새것인가'만 더 본다.
+// 30분 넘은 자료거나 서버에 못 닿으면 '할 일 없음'을 지우고 '확인하지 못했어요'로 바꾼다(열어 둔 화면이 옛 초록불을 계속 보이지 않게).
+const GLANCE_OLD=30*60;
+function glanceView(D,nowS,fails){const at=D.cachedAt||D.now||0,G=D.glance,old=nowS-at>=GLANCE_OLD;
+  if(!G||old||fails>0)return {level:'unknown',state:'지금 상태를 확인하지 못했어요',stateLines:[at?'마지막으로 확인한 때: '+kst(at)+' (한국 시간)':'아직 받은 자료가 없어요'],changes:G&&!old?G.changes||[]:[],todo:'아직 알 수 없어요',todoLines:[fails>0?'서버에 닿지 않아요. 저절로 다시 해 봐요. 한참 이러면 서버를 봐야 해요':'화면 맨 아래 [새로고침]을 눌러 보세요'],notes:[]};
+  return G}
+function glanceCard(){const G=glanceView(DATA,Date.now()/1000,FAILS);
+  const bad=G.level==='act',warnS=G.level==='watch'||G.level==='wait'||G.level==='unknown'||(G.level==='look'&&(G.stateLines||[]).length),li=(L,c)=>(L||[]).length?'<ul>'+L.map(x=>'<li'+(c?' class="s"':'')+'>'+esc(x)+'</li>').join('')+'</ul>':'';
+  const row=(q,c,a,body)=>'<div class="g"><div class="q">'+q+'</div>'+(a?'<div class="a '+c+'"><i aria-hidden="true"></i>'+esc(a)+'</div>':'')+body+'</div>';
+  return '<section class="card glance" id="glance" data-level="'+esc(G.level)+'" aria-label="한눈에 보기">'
+    +row('지금 상태',bad?'bad':warnS?'warn':'ok',G.state,li(G.stateLines)+li(['가짜 돈으로만 연습하는 중이에요. 실제 돈은 들어가 있지 않아요'].concat(G.notes||[]),1))
+    +row('오늘 바뀐 것','','',li((G.changes||[]).length?G.changes:['아직 확인하지 못했어요']))
+    +row('할 일',bad?'bad':G.level==='ok'?'ok':'warn',G.todo,li(G.todoLines,G.level==='ok'||G.level==='watch'))+'</section>'}
 // 2026-12-05 #F-021: 맨 위에 지금 상태를 사람 말 세 줄로 + '실제 돈' 자리 + 옛 주식봇(PC)이 어디로 갔는지.
 function statusCard(){const D=DATA.decision,M=((DATA.members||{}).members)||[],F=famSig();const L=[];
   const fam=M.map(m=>({m,s:famBook(m)})).filter(x=>x.s&&x.s.paper);const names=M.map(m=>esc(m.label)+' '+Math.round(m.budgetKrw/10000)+'만').join('·');
@@ -186,7 +202,7 @@ function statusCard(){const D=DATA.decision,M=((DATA.members||{}).members)||[],F
   if(D){const n=D.nearest;L.push('<b>실제 돈을 넣어도 된다고 판정된 전략: '+(D.passedCount||0)+'개</b> ('+nRun+'개 전략을 가짜 돈으로 시험 중'+(nGrp>1?' — 배율만 다른 BTC 선물 계좌 '+nGrp+'개는 1개로 셈':'')+').'+(n?' 가장 가까운 후보는 '+esc(n.name.replace(/\s*\(.*\)$/,''))+' — 미리 정한 기준 '+n.total+'개 중 '+n.passed+'개 통과, 실제로 사고판 날은 12번이 필요한데 지금 '+(n.rebalances||0)+'번.':'')+' 다음 판정은 '+esc(D.nextCheckText)+' 아침'+(D.earliestText?', 빨라도 '+esc(D.earliestText)+'쯤':'')+'.'+(D.earliestNote?' '+esc(D.earliestNote):''))}
   L.push('<b>그동안 매일 하는 일</b>: 10분마다 시세·뉴스를 모으고, 가짜 돈 계좌들이 하루 한 번(국내는 다음 날 아침 8:40쯤, 코인은 매일) 각자 규칙대로 사고팔고, 6시간마다 기준을 다시 재요. 월요일 아침 8:40엔 결론을 텔레그램으로 보내고, 일요일 새벽엔 새 후보 전략을 과거 자료로 검증해요.');
   const one=D&&D.verdict==='ready'?'기준을 넘은 전략이 나왔어요. 아직은 모두 가짜 돈이에요.':'한 줄로: 지금은 모두 가짜 돈이고, 실제 돈을 넣을 단계는 아직 아니에요.';
-  return '<div class="card" style="border:2px solid var(--brand)"><div class="name" style="font-size:17px;margin-bottom:6px">지금 상태</div><div class="reason" style="font-weight:700;margin-bottom:4px">'+one+'</div><ul style="margin:0 0 0 18px;padding:0">'+L.map(x=>'<li class="reason" style="margin:4px 0">'+x+'</li>').join('')+'</ul>'+glossary()+'</div>'}
+  return '<details data-k="status" class="fold"><summary>지금 상태 자세히 <span class="meta">— 왜 그대로인지 · 무엇을 기다리는지 · 낱말 풀이</span></summary><div class="reason" style="font-weight:700;margin:8px 0 4px">'+one+'</div><ul style="margin:0 0 0 18px;padding:0">'+L.map(x=>'<li class="reason" style="margin:4px 0">'+x+'</li>').join('')+'</ul><div style="padding-bottom:12px">'+glossary()+'</div></details>'}
 function glossary(){const G=[['가짜 돈(모의)','실제 돈 없이 장부에만 적으며 사고파는 연습'],['ETF·KODEX·TR','여러 주식을 한 묶음으로 사고파는 상품 · KODEX는 상품 회사 이름 · TR은 배당을 다시 넣어 굴린다는 뜻'],['과거 검증(백테스트)','옛 시세에 규칙을 대 보고 결과를 재 보는 것'],['체결·거래','가짜 주문이 실제로 사고팔린 것(한 번 = 한 주문)'],['낙폭','가장 높았던 때보다 얼마나 내려갔는지'],['선물·레버리지(배)','값이 오르거나 내리는 쪽에 걸 수 있는 계약 · 2배면 오르내림이 두 배로(잃는 것도 두 배)'],['%p','퍼센트끼리의 차이(10%와 15%는 5%p)'],['샤프','흔들림에 비해 얼마나 꾸준히 벌었는지(클수록 좋음)'],['김프','국내 거래소 코인값이 해외보다 비싼 정도'],['장부','가짜 돈 계좌 하나(전략마다 1,000만 원씩 따로)'],['기준선','비교하려고 규칙 없이 그냥 사서 들고 있는 계좌'],['모의 검증·운영 점검','과거 검증을 넘은 전략이 가짜 돈으로 실제 시장에서도 똑같이 움직이는지 보는 단계'],['증거금·청산','선물에서 맡겨 두는 돈 · 값이 반대로 크게 움직이면 그 돈을 모두 잃고 강제로 끝나는 것'],['펀딩비','선물을 들고 있는 동안 8시간마다 주고받는 작은 수수료'],['미결제약정','아직 정리되지 않은 선물 계약의 총액(시장에 걸린 판돈 크기)']];
   return '<details data-k="gloss" style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">📖 낱말 풀이 — 모르는 말이 나오면 여기를 눌러 보세요</summary>'+G.map(g=>'<div class="meta"><b>'+g[0]+'</b>: '+g[1]+'</div>').join('')+'</details>'}
 // 2026-12-06 #F-021 ③: 두 물음의 답은 한 줄로 늘 보이게, 나머지는 '자세히' 안으로(첫 화면 줄이기).
@@ -316,7 +332,8 @@ function levCard(){const L=DATA.leverage;const live=DATA.strategies.filter(s=>s.
   return h+'</div>'}
 // 주간 성과표(매주 월요일 08:40 자동 갱신, 보여 주기만 — 선발 기준과 무관)
 function weeklyCard(){const W=DATA.weeklyScorecard||[];if(!W.length)return '<div class="card"><h3 style="margin-top:0">주간 성과표</h3><div class="empty">매주 월요일 08:40에 첫 표가 생겨요.</div></div>';const c=W[W.length-1];const BK={safe:'안전',growth:'공격',research:'연구',family:'가족',bench:'기준선'};let h='<div class="card"><h3 style="margin-top:0">주간 성과표 <span class="s">'+esc(c.week)+' 기준 · 매주 월요일 자동 갱신 · 가상 돈</span></h3><div class="meta">이 표는 '+esc(c.week)+' 월요일 아침에 찍어 둔 숫자예요(다음 표는 '+esc(nextMon(c.week))+'). 그래서 위 「처음 보는 자료」 표(오늘까지)와 숫자가 달라요. <b>시작부터</b> = 모의 시작일부터 '+esc(c.week)+'까지 · <b>이번 주</b> = 그 앞 한 주 · <b>기준선</b> = 같은 기간 그냥 들고 있었을 때.</div><table><tr><th>장부</th><th>구분</th><th>시작부터</th><th>이번 주</th><th>기준선</th><th>단계</th></tr>';for(const r of c.rows)h+='<tr><td>'+esc(r.name)+(r.halted?' ⛔':'')+'</td><td>'+esc(BK[r.book]||r.book)+'</td><td class="num">'+pct(r.ret)+'</td><td class="num">'+(r.weekRet==null?'첫 주':pct(r.weekRet))+'</td><td class="num">'+pct(r.bench)+'</td><td>'+esc(r.label)+'</td></tr>';h+='</table>';if(W.length>1)h+='<p class="s">지난 표: '+W.slice(0,-1).reverse().map(x=>esc(x.week)).join(' · ')+' (최근 12주 보관)</p>';return h+'</div>'}
-function viewRank(){const sorted=[...DATA.strategies].sort((a,b)=>(STAGE_ORDER[a.stage]-STAGE_ORDER[b.stage])||((b.paper?.ret??-9)-(a.paper?.ret??-9)));
+function viewRank(){return glanceCard()+restOfRank()}
+function restOfRank(){const sorted=[...DATA.strategies].sort((a,b)=>(STAGE_ORDER[a.stage]-STAGE_ORDER[b.stage])||((b.paper?.ret??-9)-(a.paper?.ret??-9)));
   const main=sorted.filter(s=>s.sleeve!=='aggressive'),agg=sorted.filter(s=>s.sleeve==='aggressive');
   const sl=DATA.sleeve||{};const sleeveHead='<div class="card" style="border:2px solid var(--bad)"><div class="row"><div class="grow"><div class="name">⚠️ 고위험(잃어도 되는 돈만) · 공격형 슬롯</div><div class="meta">슬롯 전체가 '+pabs(sl.maxTotalLoss??0.3,0)+' 잃으면 모두 멈추고 자동으로 다시 채우지 않습니다. 실제 돈 연결 대상이 아니에요(가짜 돈으로만 시험).</div></div><div class="num '+cls(sl.ret)+'" style="font-weight:800">'+pct(sl.ret)+'</div></div>'+(sl.stopped?'<div class="notice">⛔ '+esc(sl.stopped)+'</div>':'')+'</div>';
   // 2026-12-06 #F-021 ③: 첫 화면은 '지금 상태 · 두 물음 · 결론 · 가장 높은 모의 계좌'까지만 펼침. 나머지(주간 성과표·계좌 카드 전부·코인 시장 신호)는 접어 둠.
@@ -451,7 +468,7 @@ function viewMore(){return '<div class="card"><h3 style="margin-top:0">자세히
 const LS='fip:overview:v1',REFRESH_MS=2*60*1000;let LOADING=false,FAILS=0,TIMER=null,LAST_TRY=0,STALE=false,NDIRTY=false;
 function agoText(t){if(!t)return'';const m=Math.max(0,Math.round((Date.now()/1000-t)/60));return m<1?'방금':m<60?m+'분 전':Math.floor(m/60)+'시간 '+(m%60)+'분 전'}
 function hhmm(t){return kst(t).slice(11,16)}
-function setUpd(){if(!DATA){return}const t=DATA.cachedAt||DATA.now;$('#upd').textContent='갱신 '+hhmm(t)+' ('+agoText(t)+')'+(STALE?' · 저장된 자료':'')+(DATA.market&&DATA.market.krxOpen?' · 국내장 열림':'')}
+function setUpd(){if(!DATA){return}const g=$('#glance');if(g&&g.parentNode)g.outerHTML=glanceCard();const t=DATA.cachedAt||DATA.now;$('#upd').textContent='갱신 '+hhmm(t)+' ('+agoText(t)+')'+(STALE?' · 저장된 자료':'')+(DATA.market&&DATA.market.krxOpen?' · 국내장 열림':'')}
 function banner(msg){const b=$('#banner');if(!msg){b.classList.remove('on');b.innerHTML='';return}b.innerHTML=esc(msg)+' <button class="ghost" id="retry">지금 다시</button>';b.classList.add('on');$('#retry').addEventListener('click',()=>load(true))}
 function plan(ms){clearTimeout(TIMER);TIMER=null;if(document.visibilityState==='visible')TIMER=setTimeout(()=>load(),ms)}
 function valid(d){return d&&typeof d==='object'&&Array.isArray(d.strategies)&&d.data&&d.market}
@@ -468,7 +485,7 @@ async function load(manual){if(LOADING)return;LOADING=true;LAST_TRY=Date.now();$
     if(!DATA){try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(valid(c)){DATA=plainData(c);STALE=true;safeRender();setUpd()}}catch(_){}}
     banner((e&&e.name==='AbortError'?'서버 응답이 너무 늦습니다':(e&&e.message)||'연결 문제')+'. '+wait+'초 뒤 자동으로 다시 시도합니다.'+(DATA?' 아래는 마지막으로 받은 자료입니다.':''));
     if(!DATA)$('#main').innerHTML='<div class="card"><div class="empty">아직 자료를 받지 못했습니다. 잠시 뒤 자동으로 다시 시도합니다.</div><div class="skel"></div><div class="skel" style="width:70%"></div></div>';
-    plan(wait*1000)}
+    if(DATA)setUpd();plan(wait*1000)}
   finally{LOADING=false;$('#spin').classList.remove('on')}}
 function safeRender(){const open=[...document.querySelectorAll('.strat.open')].map(el=>el.dataset.id);const openD=[...document.querySelectorAll('details[data-k][open]')].map(el=>el.dataset.k);const y=window.scrollY;
   try{render();openD.forEach(k=>{const el=document.querySelector('details[data-k="'+CSS.escape(k)+'"]');if(el)el.open=true});open.forEach(id=>{const el=document.querySelector('.strat[data-id="'+CSS.escape(id)+'"]');if(el){el.classList.add('open');wireCharts(el,CURVES)}});window.scrollTo(0,y)}

@@ -164,7 +164,8 @@ test('data errors in 즉시 mode create one event per newly failing source', asy
   let kv = await kvAll(env.DB);
   await notifyPending(env, { fetcher, kv, now: kst('2026-11-16', '12:00') });
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /데이터 오류: upbit:1h — timeout/);
+  assert.match(sent[0], /자료 하나를 못 받았어요: 업비트 1시간봉/); // 2026-12-22: 보내는 글만 쉬운 말, 저장된 기록은 그대로
+  assert.match(env.DB.raw.prepare("SELECT message FROM events WHERE kind = 'data_error'").get().message, /데이터 오류: upbit:1h — timeout/);
   kv = await kvAll(env.DB);
   await notifyPending(env, { fetcher, kv, now: kst('2026-11-16', '12:10') });
   assert.equal(sent.length, 1, 'still failing → no repeat');
