@@ -1,0 +1,12 @@
+{
+ "openedAt": "2026-12-22T23:58:32.607Z",
+ "dataHash": "fe5416c658a9c799",
+ "chosen": {
+  "ml_ridge_v1": {
+   "lambda": 0.03
+  },
+  "ml_gbt_v1": {
+   "trees": 180
+  }
+ }
+}

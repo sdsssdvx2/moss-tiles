@@ -1,0 +1,344 @@
+{
+ "prereg": "backtest/ML-PREREG-20261223.md",
+ "holdoutFrom": "2024-01-09",
+ "holdoutTo": "2026-12-18",
+ "totalTrials": 6,
+ "labTrials": 264,
+ "models": {
+  "ml_ridge_v1": {
+   "chosen": {
+    "lambda": 0.03
+   },
+   "holdout": {
+    "bars": 718,
+    "days": 1075,
+    "from": 1704758400,
+    "to": 1797552000,
+    "totalReturn": 0.2236,
+    "cagr": 0.071,
+    "mdd": 0.0849,
+    "sharpe": 1.0844,
+    "winRate": 0.75,
+    "trades": 39,
+    "sells": 20,
+    "fees": 145663,
+    "bench": {
+     "totalReturn": 1.441,
+     "cagr": 0.3542,
+     "mdd": 0.504,
+     "sharpe": 0.9679
+    },
+    "excess": -1.2174,
+    "exposure": 0.5448,
+    "riskMatched": {
+     "weight": 0.3105,
+     "totalReturn": 0.3471,
+     "cagr": 0.1065,
+     "mdd": 0.1106,
+     "sharpe": 1.4661,
+     "cash": "bond",
+     "n": 2
+    }
+   },
+   "holdout2x": {
+    "totalReturn": 0.2353,
+    "cagr": 0.0744,
+    "mdd": 0.0853,
+    "sharpe": 1.1281,
+    "trades": 40,
+    "exposure": 0.5464
+   },
+   "dsr": 0.694208993513019,
+   "dsrLab": 0.16322342882226104,
+   "gateStage": "bt_failed",
+   "checks": [
+    {
+     "ok": true,
+     "text": "필수 검증 자료(미사용 구간·기준선·위험 맞춤 기준선·비용 2배·DSR) 모두 있음"
+    },
+    {
+     "ok": true,
+     "text": "과거 전체 거래 88회 (최소 30회, 느린 전략 기준)"
+    },
+    {
+     "ok": true,
+     "text": "검증 기간 11.15년 (느린 전략은 10년 이상)"
+    },
+    {
+     "ok": true,
+     "text": "미사용 구간 수익 +22.4% (비용 차감 후 > 0)"
+    },
+    {
+     "ok": true,
+     "text": "비용 2배일 때 +23.5% (> 0)"
+    },
+    {
+     "ok": true,
+     "text": "최대 낙폭 8.5% ≤ 기준선 50.4%의 70%"
+    },
+    {
+     "ok": true,
+     "text": "샤프 1.08 (≥ 0.5, 기준선 0.97 - 0.1 이상)"
+    },
+    {
+     "ok": false,
+     "text": "위험 맞춤 기준선(같은 종목 2개를 똑같이 나눠 31% + 나머지 단기채권, 매월 조정)보다 샤프가 같거나 높음: 1.08 vs 1.47 (수익 +22.4% vs +34.7%, 낙폭 8.5% vs 11.1%)"
+    },
+    {
+     "ok": false,
+     "text": "시도 6번을 감안한 실력 확률 69% (≥ 90%)"
+    },
+    {
+     "ok": false,
+     "text": "연구실 전체 시도 264번을 감안한 실력 확률 16% (≥ 50%)"
+    },
+    {
+     "ok": false,
+     "text": "샤프 1.08 > A. ETF 200일선 추세 + 변동성 조절 1.33"
+    },
+    {
+     "ok": false,
+     "text": "샤프 1.08 > E. ETF 변동성 목표 조절 (매월) 1.46"
+    },
+    {
+     "ok": false,
+     "text": "다시 뽑아도 A. ETF 200일선 추세 + 변동성 조절보다 샤프가 높은 비율 28% (≥ 90%)"
+    },
+    {
+     "ok": false,
+     "text": "다시 뽑아도 E. ETF 변동성 목표 조절 (매월)보다 샤프가 높은 비율 5% (≥ 90%)"
+    }
+   ],
+   "boot": {
+    "etf_trend_v1": {
+     "winShare": 0.2765,
+     "lo90": -0.8231242404718088,
+     "hi90": 0.378687167728653
+    },
+    "etf_voltarget_v1": {
+     "winShare": 0.05,
+     "lo90": -0.7828911029706271,
+     "hi90": 0.0017046476404488666
+    }
+   },
+   "verdict": "나아지지 않음"
+  },
+  "ml_gbt_v1": {
+   "chosen": {
+    "trees": 180
+   },
+   "holdout": {
+    "bars": 718,
+    "days": 1075,
+    "from": 1704758400,
+    "to": 1797552000,
+    "totalReturn": 0.2488,
+    "cagr": 0.0784,
+    "mdd": 0.0561,
+    "sharpe": 1.5139,
+    "winRate": 0.8148,
+    "trades": 58,
+    "sells": 27,
+    "fees": 166297,
+    "bench": {
+     "totalReturn": 1.441,
+     "cagr": 0.3542,
+     "mdd": 0.504,
+     "sharpe": 0.9679
+    },
+    "excess": -1.1922,
+    "exposure": 0.5058,
+    "riskMatched": {
+     "weight": 0.2643,
+     "totalReturn": 0.3058,
+     "cagr": 0.0949,
+     "mdd": 0.0931,
+     "sharpe": 1.5353,
+     "cash": "bond",
+     "n": 2
+    }
+   },
+   "holdout2x": {
+    "totalReturn": 0.2406,
+    "cagr": 0.076,
+    "mdd": 0.0562,
+    "sharpe": 1.467,
+    "trades": 58,
+    "exposure": 0.5069
+   },
+   "dsr": 0.8847093191281029,
+   "dsrLab": 0.3873638351993401,
+   "gateStage": "bt_failed",
+   "checks": [
+    {
+     "ok": true,
+     "text": "필수 검증 자료(미사용 구간·기준선·위험 맞춤 기준선·비용 2배·DSR) 모두 있음"
+    },
+    {
+     "ok": true,
+     "text": "과거 전체 거래 117회 (최소 30회, 느린 전략 기준)"
+    },
+    {
+     "ok": true,
+     "text": "검증 기간 11.15년 (느린 전략은 10년 이상)"
+    },
+    {
+     "ok": true,
+     "text": "미사용 구간 수익 +24.9% (비용 차감 후 > 0)"
+    },
+    {
+     "ok": true,
+     "text": "비용 2배일 때 +24.1% (> 0)"
+    },
+    {
+     "ok": true,
+     "text": "최대 낙폭 5.6% ≤ 기준선 50.4%의 70%"
+    },
+    {
+     "ok": true,
+     "text": "샤프 1.51 (≥ 0.5, 기준선 0.97 - 0.1 이상)"
+    },
+    {
+     "ok": false,
+     "text": "위험 맞춤 기준선(같은 종목 2개를 똑같이 나눠 26% + 나머지 단기채권, 매월 조정)보다 샤프가 같거나 높음: 1.51 vs 1.54 (수익 +24.9% vs +30.6%, 낙폭 5.6% vs 9.3%)"
+    },
+    {
+     "ok": false,
+     "text": "시도 6번을 감안한 실력 확률 88% (≥ 90%)"
+    },
+    {
+     "ok": false,
+     "text": "연구실 전체 시도 264번을 감안한 실력 확률 39% (≥ 50%)"
+    },
+    {
+     "ok": true,
+     "text": "샤프 1.51 > A. ETF 200일선 추세 + 변동성 조절 1.33"
+    },
+    {
+     "ok": true,
+     "text": "샤프 1.51 > E. ETF 변동성 목표 조절 (매월) 1.46"
+    },
+    {
+     "ok": false,
+     "text": "다시 뽑아도 A. ETF 200일선 추세 + 변동성 조절보다 샤프가 높은 비율 60% (≥ 90%)"
+    },
+    {
+     "ok": false,
+     "text": "다시 뽑아도 E. ETF 변동성 목표 조절 (매월)보다 샤프가 높은 비율 53% (≥ 90%)"
+    }
+   ],
+   "boot": {
+    "etf_trend_v1": {
+     "winShare": 0.604,
+     "lo90": -0.7489196852045438,
+     "hi90": 1.104035124915201
+    },
+    "etf_voltarget_v1": {
+     "winShare": 0.532,
+     "lo90": -0.6704302698277425,
+     "hi90": 0.6688483163168878
+    }
+   },
+   "verdict": "나아지지 않음"
+  }
+ },
+ "rules": {
+  "etf_trend_v1": {
+   "bars": 718,
+   "days": 1075,
+   "from": 1704758400,
+   "to": 1797552000,
+   "totalReturn": 0.4323,
+   "cagr": 0.1298,
+   "mdd": 0.1389,
+   "sharpe": 1.3285,
+   "winRate": 0.8214,
+   "trades": 52,
+   "sells": 28,
+   "fees": 229191,
+   "bench": {
+    "totalReturn": 1.441,
+    "cagr": 0.3542,
+    "mdd": 0.504,
+    "sharpe": 0.9679
+   },
+   "excess": -1.0087,
+   "exposure": 0.5736,
+   "riskMatched": {
+    "weight": 0.4567,
+    "totalReturn": 0.4826,
+    "cagr": 0.1432,
+    "mdd": 0.1647,
+    "sharpe": 1.3357,
+    "cash": "bond",
+    "n": 2
+   },
+   "dsr": 0.4631633112014252
+  },
+  "etf_voltarget_v1": {
+   "bars": 718,
+   "days": 1075,
+   "from": 1704758400,
+   "to": 1797552000,
+   "totalReturn": 0.3805,
+   "cagr": 0.1158,
+   "mdd": 0.0931,
+   "sharpe": 1.4572,
+   "winRate": 1,
+   "trades": 40,
+   "sells": 20,
+   "fees": 115964,
+   "bench": {
+    "totalReturn": 1.441,
+    "cagr": 0.3542,
+    "mdd": 0.504,
+    "sharpe": 0.9679
+   },
+   "excess": -1.0605,
+   "exposure": 0.6031,
+   "riskMatched": {
+    "weight": 0.4443,
+    "totalReturn": 0.4708,
+    "cagr": 0.1401,
+    "mdd": 0.1602,
+    "sharpe": 1.3436,
+    "cash": "bond",
+    "n": 2
+   },
+   "dsr": 0.9907342754691364
+  },
+  "krx_bh_v1": {
+   "bars": 718,
+   "days": 1075,
+   "from": 1704758400,
+   "to": 1797552000,
+   "totalReturn": 1.4092,
+   "cagr": 0.3482,
+   "mdd": 0.502,
+   "sharpe": 0.961,
+   "winRate": 0,
+   "trades": 1,
+   "sells": 0,
+   "fees": 1473,
+   "bench": {
+    "totalReturn": 1.441,
+    "cagr": 0.3542,
+    "mdd": 0.504,
+    "sharpe": 0.9679
+   },
+   "excess": -0.0318,
+   "exposure": 0.986,
+   "riskMatched": {
+    "weight": 0.986,
+    "totalReturn": 1.4214,
+    "cagr": 0.3505,
+    "mdd": 0.4983,
+    "sharpe": 0.9697,
+    "cash": "bond",
+    "n": 1
+   },
+   "dsr": 0.948015119724001
+  }
+ },
+ "verdict": "나아지지 않음"
+}
