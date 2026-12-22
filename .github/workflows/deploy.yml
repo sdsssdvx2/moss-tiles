@@ -1,6 +1,7 @@
 # Deploys the paper bot when engine code changes on main. Secrets never appear in this repo:
 #   secret   CLOUDFLARE_API_TOKEN  (Workers Scripts:Edit, D1:Edit, Workers AI:Read, Account Settings:Read)
-#   variable CF_ACCOUNT_ID, D1_ID  (identifiers, not secrets)
+#   variable CF_ACCOUNT_ID, D1_ID  (identifiers; needed for the job condition below)
+#   optional secrets CF_ACCOUNT_ID, D1_ID  (same values; used first, so GitHub masks them in the public run log)
 # Existing Worker secrets (password, Telegram, KRX key) are kept by wrangler deploy.
 name: deploy
 on:
@@ -18,7 +19,7 @@ jobs:
     timeout-minutes: 15
     env:
       # CLOUDFLARE_API_TOKEN is given only to the two wrangler steps below, so npm install scripts and tests never see it.
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || vars.CF_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
@@ -27,12 +28,16 @@ jobs:
       - name: Unit tests (never deploy a red engine)
         run: npm install --no-audit --no-fund && node --test test/*.test.mjs
       - name: Build deploy config
+        env: { D1_ID: '${{ secrets.D1_ID || vars.D1_ID }}' }
         run: |
-          sed -e 's/__D1_DATABASE_ID__/${{ vars.D1_ID }}/' -e '/"\$schema"/d' wrangler.jsonc > wrangler.deploy.jsonc
-          grep -q '${{ vars.D1_ID }}' wrangler.deploy.jsonc
+          sed -e "s/__D1_DATABASE_ID__/${D1_ID}/" -e '/"\$schema"/d' wrangler.jsonc > wrangler.deploy.jsonc
+          grep -qF -- "$D1_ID" wrangler.deploy.jsonc
       - name: Apply D1 migrations
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
         run: npx -y wrangler@4.152.0 d1 migrations apply DB --remote --config wrangler.deploy.jsonc
       - name: Deploy
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
-        run: npx -y wrangler@4.152.0 deploy --config wrangler.deploy.jsonc
+        # Run logs are public: print the result without the site address. pipefail keeps a failed deploy failing.
+        run: |
+          set -o pipefail
+          npx -y wrangler@4.152.0 deploy --config wrangler.deploy.jsonc 2>&1 | sed -E 's#(https?://)?[A-Za-z0-9.-]+\.workers\.dev#(address omitted)#g'
