@@ -1,0 +1,38 @@
+# 확인용 임시 파일: 이 가지에서만 한 번 돌리고 지운다. 배포·커밋·비밀값 없음.
+name: tmp-verify-actions
+on:
+  push:
+    branches: [duet/verify-actions-20261223]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '26' }
+      - run: node -v
+      - name: Cache action
+        uses: actions/cache@v6
+        with:
+          path: tmp-cache
+          key: verify-${{ github.run_id }}
+          restore-keys: verify-
+      - name: Unit tests (same command as deploy and weekly)
+        run: npm install --no-audit --no-fund && node --test test/*.test.mjs
+      - name: Research with fixtures (no market data, no ledger writes)
+        run: |
+          node backtest/run.mjs --research --fixtures --export "$RUNNER_TEMP/import.json" | tail -3
+          mkdir -p tmp-cache && cp "$RUNNER_TEMP/import.json" tmp-cache/
+          git status --short -- backtest/trials.json backtest/holdout.json backtest/variants.json backtest/candidates.json | tee /dev/stderr | wc -l | grep -qx 0
+      - name: Bundle without deploying
+        run: |
+          sed -e "s/__D1_DATABASE_ID__/00000000-0000-0000-0000-000000000000/" -e '/"\$schema"/d' wrangler.jsonc > wrangler.deploy.jsonc
+          npx -y wrangler@4.152.0 deploy --dry-run --config wrangler.deploy.jsonc | grep -F -- '--dry-run: exiting now'
+      - name: Upload artifact action
+        uses: actions/upload-artifact@v7
+        with: { name: verify-candidates-ledger, path: backtest/candidates.json, retention-days: 1, if-no-files-found: error }
