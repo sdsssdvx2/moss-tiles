@@ -152,10 +152,17 @@ export async function cryptoUniverseTask(env, kv, now, { fetcher = fetch } = {})
   return true;
 }
 
+/** 오래된 1시간 봉 지우기. 종목을 기본 키로 하나씩 찾아 종목마다 오래된 범위만 읽는다(예전엔 1시간 봉 전체를 훑음, 지우는 줄은 같음). */
+export const PRUNE_HOURLY_SQL = `DELETE FROM candles WHERE market = 'crypto' AND tf = '1h' AND t < ?1 AND sym IN (
+  WITH RECURSIVE s(sym) AS (
+    SELECT MIN(sym) FROM candles WHERE market = 'crypto' AND tf = '1h'
+    UNION ALL SELECT (SELECT MIN(c.sym) FROM candles c WHERE c.market = 'crypto' AND c.tf = '1h' AND c.sym > s.sym) FROM s WHERE s.sym IS NOT NULL)
+  SELECT sym FROM s WHERE sym IS NOT NULL)`;
+
 export async function pruneHourlyTask(env, kv, now) {
   if ((kv['prune:at'] || 0) > now - DAY) return false;
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM candles WHERE market = 'crypto' AND tf = '1h' AND t < ?").bind(now - (RETENTION.hourlyDays + 5) * DAY),
+    env.DB.prepare(PRUNE_HOURLY_SQL).bind(now - (RETENTION.hourlyDays + 5) * DAY),
     env.DB.prepare("DELETE FROM equity WHERE run_id LIKE '%:paper' AND t < ? AND run_id IN (SELECT id FROM runs WHERE strategy_id LIKE '%1h%')").bind(now - 400 * DAY),
     env.DB.prepare('DELETE FROM owner_sessions WHERE expires_at < ?').bind(now),
     kvSetStmt(env.DB, 'prune:at', now),
