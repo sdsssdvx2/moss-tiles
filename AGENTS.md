@@ -27,7 +27,7 @@ npm run research                   # node backtest/run.mjs --research --export b
 
 - `npm run research`는 업비트·네이버 공개 시세를 네트워크로 받고 `backtest/trials.json`, `backtest/candidates.json` 등 커밋되는 파일을 고친다(`backtest/run.mjs`, `weekly.yml`의 커밋 대상). `--fixtures`를 붙이면 테스트용 가짜 데이터로 돌고 그 파일들은 쓰지 않는다(`backtest/run.mjs` 95·133·349·516행 부근).
 - 로컬 `wrangler dev` 명령은 scripts에 없다. 확인 못 함.
-- Node 20 이상(`package.json` engines), 워크플로는 Node 22.
+- Node 20 이상(`package.json` engines), 워크플로는 Node 26.
 - 이번 작성 때 테스트는 실행하지 않았다.
 
 ## 4. 건드리면 안 되는 것
