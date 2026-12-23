@@ -79,3 +79,12 @@ test('가짜 돈이라는 말은 접히지 않은 곳에 늘 있다: 머리말, 
 test('접은 설명은 지우지 않았다', () => {
   for (const w of ['실제로 맡겼을 때의 수익이나 과거 최고 기록이 아니라', '30일·거래 10번은 넘어야', '증권사·거래소로 주문을 보내는 기능이 아예 없어요', '왜 숫자가 잘 안 바뀌나요?', '숫자 읽는 법', '같은 투자비율 기준', '강제 청산 = 그 증거금 전액 손실', '몇 달~몇 년의 처음 보는 자료로만', '이전 계좌는 기록으로 남고', '낱말 풀이']) assert.ok(js.includes(w), w);
 });
+
+test('단은 1000px부터만: 폰과 좁은 창에는 .cols 규칙이 없다', () => {
+  const css = html.split('<style>')[1].split('</style>')[0];
+  const i = css.indexOf('@media (min-width:1000px){');
+  assert.ok(i > 0);
+  assert.ok(!css.slice(0, i).includes('.cols'));
+  let depth = 0, j = css.indexOf('{', i); do { depth += css[j] === '{' ? 1 : css[j] === '}' ? -1 : 0; j++; } while (depth);
+  assert.ok(!css.slice(j).includes('.cols'));
+});
