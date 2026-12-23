@@ -88,7 +88,8 @@ export function walkForward(a) {
     const test = runBacktest({ ...a, params: best.params, fromT: testFrom, toT: testTo, timeline: tl });
     folds.push({ trainFrom, trainTo, testFrom, testTo, params: best.params, train: best.metrics, test: test.metrics, points: test.points, fills: test.fills });
   }
-  const oosPoints = chainSegments(folds.map((f) => f.points), a.initialCash || 10_000_000);
+  const benchPx = strategy.benchSym && sub[strategy.benchSym] ? new Map(sub[strategy.benchSym].map((x) => [x.t, x.c])) : null;
+  const oosPoints = chainSegments(folds.map((f) => f.points), a.initialCash || 10_000_000, benchPx);
   const oosFills = folds.flatMap((f) => f.fills);
   const oos = computeMetrics(oosPoints, oosFills, { market: strategy.market, tf: strategy.timeframe });
   return { folds: folds.map(({ points, fills, ...f }) => f), oos, oosPoints, variants: variants.length };

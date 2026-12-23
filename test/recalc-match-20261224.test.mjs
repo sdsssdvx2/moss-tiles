@@ -1,5 +1,5 @@
 // 검산(2026-12-24): 저장소 계산과 따로 짠 계산(recalc-oracle.mjs)이 같은 입력에서 같은 값을 내는지.
-// 여기는 '같다'고 확인한 것만 있다. 다른 것은 recalc-diff-20261224.test.mjs.
+// 처음에 달랐던 다섯 곳과 그 시험은 recalc-fixed-20261224.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,11 +47,10 @@ test('검산: 세금 — 거래세 0.20%와 과세 ETF 차익 15.4%, 0원·손�
   assert.equal(gainTaxFor(RULES_20261118_FROM, 2000, 1000, paper, {}), 0, '국내 주식형 ETF는 비과세');
 });
 
-test('검산: 수수료 — 정확히 0.5원에 걸리지 않는 금액은 모두 같다', () => {
+test('검산: 수수료 — 정확히 0.5원에 걸리는 금액까지 모두 같다', () => {
   const r = rng(13);
   for (const kind of ['stock', 'etf', 'coin']) for (let i = 0; i < 30000; i++) {
-    const gross = Math.floor(r() * 3e7), exact = Q.of(gross).mul(R.RULES[kind].fee).mul(2);
-    if (exact.d === 1n && exact.n % 2n) continue; // 0.5원 경계는 recalc-diff 시험
+    const gross = Math.floor(r() * 3e7 / (i % 2 ? 10000 : 1)) * (i % 2 ? 10000 : 1); // 절반은 0.5원에 자주 걸리는 만 원 단위
     assert.equal(feesFor('BUY', gross, ...KIND[kind]).fee, R.fee(gross, kind).num(), `${kind} ${gross}원`);
   }
 });
@@ -60,21 +59,20 @@ test('검산: 수수료 — 정확히 0.5원에 걸리지 않는 금액은 모�
 function recount(s, series, r) {
   const at = Object.fromEntries(Object.entries(series).map(([k, bars]) => [k, new Map(bars.map((b) => [b.t, b]))]));
   const book = new R.Ledger(r.state.initialCash), last = {}, equity = [];
-  let i = 0, halves = 0;
+  let i = 0;
   for (const p of r.points) {
     for (; i < r.fills.length && r.fills[i].t === p.t; i++) {
       const f = r.fills[i], m = krxMeta[f.sym] || {}, kind = s.market === 'crypto' ? 'coin' : m.etf ? 'etf' : 'stock';
       const x = book.trade({ side: f.side, qty: f.qty, open: at[f.sym].get(f.t).o, sym: f.sym, kind, taxed: !!m.gainTax });
       const label = `${s.id} ${f.side} ${f.sym} t=${f.t}`;
       near(f.price, x.price.num(), x.price.num() * 1e-12, `${label} 체결가`);
-      if (f.fee !== x.fee.num()) { halves++; assert.equal(x.fee.num() - f.fee, 1, `${label} 수수료`); } // 0.5원 경계(recalc-diff)
-      const off = 2 * halves + (kind === 'coin' ? 2 : 0); // 앞의 1원·코인 끝자리 차이가 원가에 남는 몫
-      near(f.tax, x.tax.num(), off, `${label} 세금`);
-      near(f.pnl, x.pnl.num(), off + 0.0051, `${label} 손익`);
+      assert.equal(f.fee, x.fee.num(), `${label} 수수료`);
+      assert.equal(f.tax, x.tax.num(), `${label} 세금`);
+      near(f.pnl, x.pnl.num(), 0.0051, `${label} 손익`);
     }
     for (const k of book.pos.keys()) { const b = at[k].get(p.t); if (b) last[k] = b.c; else if (last[k] == null) last[k] = series[k].findLast((y) => y.t <= p.t).c; }
     equity.push(book.value((k) => last[k]).num());
-    near(p.equity, equity.at(-1), 0.0051 + halves + (s.market === 'crypto' ? 5 : 0), `${s.id} 평가액 t=${p.t}`);
+    near(p.equity, equity.at(-1), 0.0051, `${s.id} 평가액 t=${p.t}`);
   }
   assert.equal(i, r.fills.length);
   return equity;

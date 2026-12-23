@@ -32,7 +32,8 @@ function closePos(state, t, price, reason, kind, fills, fee) {
   if (kind === 'liquidation') ret = 0; // isolated margin lost
   state.cash += Math.max(0, ret);
   state.fees += f; state.fills++; state.sells++;
-  const realized = Math.max(0, ret) - p.margin;
+  // 거래 손익 = 들어가기 전과 나온 뒤의 현금 차이: 진입 수수료와 그동안 낸 펀딩비까지 뺀다(고치기 전에 열린 자리는 margin0·fee0가 없어 옛 셈 그대로)
+  const realized = Math.max(0, ret) - (p.margin0 ?? p.margin) - (p.fee0 ?? 0);
   if (realized > 0) state.wins++;
   fills.push({ t, sym: p.sym, side: p.side > 0 ? 'SELL' : 'BUY', qty: p.qty, price: Math.round(price), gross: Math.round(price * p.qty), fee: f, tax: 0, pnl: Math.round(realized), reason, cash: Math.round(state.cash), phase: 'exit' });
   state.pos = null;
@@ -70,7 +71,7 @@ export function stepFutures(state, t, feed, opts) {
         const f = Math.round(px * qty * cfg.fee);
         state.cash -= margin + f; state.fees += f; state.fills++;
         const stop = o.stopDist ? px - o.side * o.stopDist : null;
-        state.pos = { sym, side: o.side, qty, entry: px, margin, lev: useLev, stop, liq: liqPrice(px, o.side, useLev, cfg.mmr), t };
+        state.pos = { sym, side: o.side, qty, entry: px, margin, margin0: margin, fee0: f, lev: useLev, stop, liq: liqPrice(px, o.side, useLev, cfg.mmr), t };
         fills.push({ t, sym, side: o.side > 0 ? 'BUY' : 'SELL', qty, price: Math.round(px), gross: Math.round(px * qty), fee: f, tax: 0, pnl: 0, reason: o.reason, cash: Math.round(state.cash), phase: 'entry' });
         }
       }
