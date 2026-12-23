@@ -11,7 +11,8 @@ import { DISCLAIMER, withNextCheck } from '../core/decision.js';
 import { symName } from '../config.js';
 import { gatesFrom } from './lifecycle.js';
 import { allStrategies } from '../strategies/index.js';
-import { familySignal } from '../strategies/family.js';
+import { familySignal, isFamilyBook } from '../strategies/family.js';
+import { familyRows, familyLine } from './family-view.js';
 
 // 2026-11-23: "왜 이걸 샀어?"에 실제 거래 기록(가상 체결과 그때 규칙이 적은 이유)으로 답한다.
 export const TRADE_DAYS = 14, TRADE_MAX = 40;
@@ -45,14 +46,20 @@ export async function ledgerSummary(env, kv, now) {
     const meta = Object.fromEntries(allStrategies(kv).map((s) => [s.id, s]));
     const rows = (results || []).filter((r) => r.e0 > 0 && r.e1 != null).map((r) => {
       const id = String(r.id).replace(/:paper$/, ''), s = meta[id] || {};
-      return { id, name: s.name || id, trades: r.nf | 0, ret: r.e1 / r.e0 - 1, bench: r.b0 > 0 ? r.b1 / r.b0 - 1 : null, t0: r.t0, family: /^family_/.test(id), benchOnly: !!s.benchmarkOnly, market: s.market || null };
+      return { id, name: s.name || id, trades: r.nf | 0, ret: r.e1 / r.e0 - 1, bench: r.b0 > 0 ? r.b1 / r.b0 - 1 : null, t0: r.t0, family: meta[id] ? isFamilyBook(meta[id]) && !meta[id].closed : false, linked: s.follows !== undefined, benchOnly: !!s.benchmarkOnly, market: s.market || null };
     });
     if (!rows.length) return null;
     const traded = rows.filter((r) => r.trades > 0).sort((a, b) => b.ret - a.ret);
     const hold = (re) => rows.find((r) => re.test(r.id));
     const fam = rows.filter((r) => r.family);
     let familySig = null;
-    if (fam.length) {
+    let famRows = null;
+    const linked = Object.values(meta).filter((s) => isFamilyBook(s) && !s.closed && s.follows !== undefined);
+    if (linked.length) {
+      const { results: rs } = await env.DB.prepare(`SELECT id, state FROM runs WHERE id IN (${linked.map(() => '?').join(',')})`).bind(...linked.map((s) => `${s.id}:paper`)).all();
+      const st = Object.fromEntries(rs.map((r) => [r.id, JSON.parse(r.state)]));
+      famRows = familyRows(linked.map((s) => ({ book: s, state: st[`${s.id}:paper`] })), kv['family:follow'] || null);
+    } else if (fam.length) {
       const t0 = Math.min(...fam.map((r) => r.t0));
       familySig = { since: t0, days: 0, buyDays: 0, today: [] };
       for (const sym of FAMILY_SYMS) {
@@ -69,7 +76,7 @@ export async function ledgerSummary(env, kv, now) {
       }
     }
     return { n: rows.length, traded: traded.length, idle: rows.length - traded.length, best: traded[0] || null, worst: traded.at(-1) || null, avg: traded.length ? traded.reduce((a, r) => a + r.ret, 0) / traded.length : null,
-      krxHold: hold(/^krx_bh_/), cryptoHold: hold(/^crypto_bh_/), family: fam, familySig };
+      krxHold: hold(/^krx_bh_/), cryptoHold: hold(/^crypto_bh_/), family: fam, familySig, famRows };
   } catch (_) { return null; }
 }
 const FIRST_VERDICT = Date.UTC(2026, 11, 5, 20, 17) / 1000; // 2026-12-06 05:17 KST 첫 사전 등록 후보 판정
@@ -80,7 +87,10 @@ function ledgerLines(lg, now) {
   if (lg.avg != null) L.push(`거래한 장부 ${lg.traded}개의 단순 평균 가상 수익: ${p1(lg.avg)} (장부마다 시작일이 조금씩 달라요)`);
   const h = [lg.krxHold && `국내 주식 ETF(KODEX 200TR) ${p1(lg.krxHold.ret)}`, lg.cryptoHold && `비트코인 ${p1(lg.cryptoHold.ret)}`].filter(Boolean);
   if (h.length) L.push(`같은 기간 아무 판단 없이 그냥 사서 들고 있었으면: ${h.join(', ')}`);
-  if (lg.family.length) {
+  if (lg.famRows?.length) {
+    for (const r of lg.famRows) L.push(`가족 계좌 ${familyLine(r)}${r.next ? ` · ${r.next}` : ''}`);
+    L.push(`가족 계좌가 그렇게 한 까닭: ${[...new Set(lg.famRows.map((r) => r.why))].join(' / ')}`);
+  } else if (lg.family.length) {
     const s = lg.familySig;
     L.push(`가족 장부(${lg.family.map((f) => `${f.name.replace(/^가족 장부\((.*?)\).*/, '$1')} ${f.trades ? `${f.trades}번 거래, ${p1(f.ret)}` : '아직 한 번도 안 삼, 0%'}`).join(' / ')})`
       + (s ? `: 사는 조건(종가가 60일 평균 위, 20일 평균이 60일 평균 위, 60일 수익률 2.5% 넘음, 하루 흔들림 3.5% 이하)이 모의 시작 뒤 ${s.days}거래일 동안 ${s.buyDays ? `${s.buyDays}번 맞았어요` : '한 번도 안 맞았어요 — 규칙대로 현금으로 기다린 것이에요'}` : '')
@@ -154,7 +164,7 @@ export function factLines(ctx) {
   for (const x of (ctx.trades || []).slice(0, 12)) L.push(`가상 거래 기록: ${x.when} [${x.strategy}] ${x.symName} ${x.act} — 그때 규칙이 적은 이유: ${x.reason}`);
   if (ctx.trades && !ctx.trades.length) L.push(`최근 ${TRADE_DAYS}일 동안 가상 거래 기록 없음`);
   L.push(...ledgerLines(ctx.ledgers, ctx.now));
-  if (ctx.ledgers) L.push('수익률을 물으면: 위 "가장 가까운 후보"의 수익 하나만 말하지 말고, 장부 몇 개가 거래했는지·가장 좋은/나쁜 장부·그냥 들고 있었으면 얼마·가족 장부가 왜 0%인지를 함께 말한다');
+  if (ctx.ledgers) L.push('수익률을 물으면: 위 "가장 가까운 후보"의 수익 하나만 말하지 말고, 장부 몇 개가 거래했는지·가장 좋은/나쁜 장부·그냥 들고 있었으면 얼마·가족 계좌가 무엇을 샀고 왜 그런지를 함께 말한다');
   return L.filter(Boolean);
 }
 

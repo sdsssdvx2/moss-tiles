@@ -41,6 +41,28 @@ const cleanProfile = (x, fallback = 'careful') => (Object.hasOwn(PRINCIPLES.memb
 const won = (n) => `${(n / 10000).toLocaleString('ko-KR')}만 원`;
 const bookId = (key, rev) => `family_${key}_v${rev}`;
 const clone = (s) => JSON.parse(JSON.stringify(s));
+/** 새 장부 한 줄. 연구실 전략과 이은 뒤(linked)에는 늘 따르는 장부로 만든다. */
+const newBook = (state, key, rev, budgetKrw, profile, from) => ({ id: bookId(key, rev), rev, budgetKrw, profile, from, to: null, ...(state.linked ? { rule: 'follow' } : {}) });
+
+/**
+ * 2026-12-23 #F-031: 가족 계좌를 연구실 전략과 잇는다(한 번만). 사람마다 같은 금액·성향의 새 장부(rev +1, rule 'follow')를 만들고,
+ * 지금 장부는 legacy로 표시해 '옛 PC 봇 규칙'으로 연구 목록에서 계속 돌린다. 이미 이었으면 null.
+ */
+export function linkMembers(state0, now, usedIds = new Set()) {
+  const state = clone(loadMembers(state0));
+  if (state.linked) return null;
+  state.linked = now;
+  for (const m of state.members) {
+    const cur = m.books.find((b) => b.to == null);
+    if (!m.active || !cur) continue;
+    cur.to = now; cur.legacy = true;
+    do m.rev += 1; while (usedIds.has(bookId(m.key, m.rev))); // 되돌렸다가 다시 이을 때 옛 기록이 남은 번호를 다시 쓰지 않음
+    m.books.push(newBook(state, m.key, m.rev, m.budgetKrw, m.profile, now));
+  }
+  const entry = { t: now, kind: 'link', key: null, text: '가족 계좌가 연구실에서 과거 검증을 통과한 전략을 따르게 바꿈. 금액은 그대로 새 장부로 시작하고, 옛 규칙 장부는 비교용으로 계속 돌림' };
+  state.log = [...(state.log || []), entry].slice(-MEMBER_LIMITS.logMax);
+  return { state, entry };
+}
 
 /**
  * 구성원 변경 한 건을 적용한다. 반환: { state, entry } (entry = 변경 이력 한 줄). 잘못된 입력은 MemberError.
@@ -62,7 +84,7 @@ export function applyMemberOp(state0, op, now) {
     let n = state.members.length + 1;
     while (state.members.some((m) => m.key === `m${n}`)) n++;
     const key = `m${n}`;
-    state.members.push({ key, label, budgetKrw, profile, rev: 1, active: true, since: now, books: [{ id: bookId(key, 1), rev: 1, budgetKrw, profile, from: now, to: null }] });
+    state.members.push({ key, label, budgetKrw, profile, rev: 1, active: true, since: now, books: [newBook(state, key, 1, budgetKrw, profile, now)] });
     entry = { t: now, kind: 'add', key, text: `${label} 추가: 가상 ${won(budgetKrw)} (${PRINCIPLES.memberProfiles[profile].label}) → 다음 거래일부터 새 장부 시작` };
   } else if (op?.type === 'update') {
     const m = state.members.find((x) => x.key === op.key && x.active);
@@ -86,7 +108,7 @@ export function applyMemberOp(state0, op, now) {
       const cur = m.books.find((b) => b.to == null);
       if (cur) cur.to = now;
       m.rev += 1; m.budgetKrw = budgetKrw; m.profile = profile;
-      m.books.push({ id: bookId(m.key, m.rev), rev: m.rev, budgetKrw, profile, from: now, to: null });
+      m.books.push(newBook(state, m.key, m.rev, budgetKrw, profile, now));
       parts.push('이전 장부는 기록으로 남기고, 다음 거래일부터 새 장부로 시작');
     }
     if (!parts.length) throw new MemberError('바뀐 내용이 없어요.');
@@ -107,7 +129,7 @@ export function applyMemberOp(state0, op, now) {
 /** 장부 id → { key, label, budgetKrw, profile, closed, rev } (가족 장부가 아니면 undefined). */
 export function memberBookIndex(state0) {
   const out = {};
-  for (const m of loadMembers(state0).members) for (const b of m.books) out[b.id] = { key: m.key, label: m.label, budgetKrw: b.budgetKrw, profile: b.profile, closed: b.to != null, rev: b.rev, from: b.from, to: b.to };
+  for (const m of loadMembers(state0).members) for (const b of m.books) out[b.id] = { key: m.key, label: m.label, budgetKrw: b.budgetKrw, profile: b.profile, closed: b.to != null && !b.legacy, legacy: !!b.legacy, rev: b.rev, from: b.from, to: b.to };
   return out;
 }
 
@@ -118,7 +140,8 @@ export function membersView(state0) {
     limits: MEMBER_LIMITS,
     profiles: Object.fromEntries(Object.entries(PRINCIPLES.memberProfiles).map(([k, v]) => [k, { label: v.label, maxTotal: v.maxTotal, drawdown: v.drawdown, growthMaxShare: v.growthMaxShare }])),
     members: s.members.filter((m) => m.active).map((m) => ({ key: m.key, label: m.label, budgetKrw: m.budgetKrw, profile: m.profile, bookId: m.books.find((b) => b.to == null)?.id || null, since: m.books.find((b) => b.to == null)?.from ?? null })),
-    past: s.members.flatMap((m) => m.books.filter((b) => b.to != null).map((b) => ({ label: m.label, bookId: b.id, budgetKrw: b.budgetKrw, from: b.from, to: b.to }))),
+    past: s.members.flatMap((m) => m.books.filter((b) => b.to != null && !b.legacy).map((b) => ({ label: m.label, bookId: b.id, budgetKrw: b.budgetKrw, from: b.from, to: b.to }))),
+    legacy: s.members.flatMap((m) => m.books.filter((b) => b.legacy).map((b) => ({ label: m.label, bookId: b.id, budgetKrw: b.budgetKrw }))),
     log: [...(s.log || [])].reverse(),
   };
 }

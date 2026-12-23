@@ -3,7 +3,7 @@ import { evaluateStage, applySupersession, mergeGates, STAGES } from '../core/li
 import { liveKillSwitch } from '../core/live-policy.js';
 import { computeMetrics } from '../core/metrics.js';
 import { createState } from '../core/engine.js';
-import { DAY } from '../core/calendar.js';
+import { DAY, isKrxBusinessDay, kstAt, kstDayT } from '../core/calendar.js';
 import { getRuns, lifecycleAll, lifecycleStmt, backtests, equityPoints, eventStmt, kvSetStmt, fillsOf, runUpsertStmt } from '../db/store.js';
 import { allStrategies } from '../strategies/index.js';
 import { advanceRun } from './paper.js';
@@ -11,6 +11,8 @@ import { INITIAL_CASH } from '../config.js';
 import { decideAll, paperRiskMatched, markFirstCandidateSelections } from '../core/decision.js';
 import { candidateById } from '../strategies/candidates.js';
 import { criteriaChange } from '../core/criteria.js';
+import { nextFollow } from '../core/follow.js';
+import { linkMembers } from '../core/members.js';
 
 /** 모의 기록의 연 환산 흔들림(변동성). 공격 장부의 배수 계산에 쓴다. 자료가 5개 미만이면 null. */
 export function annualVol(pts, market, tf) {
@@ -52,6 +54,40 @@ export async function signalAgreement(env, kv, strategy, run) {
   return { matched: total === 0 ? 0 : matched, total, checkedT: run.last_t };
 }
 
+/**
+ * 지금 정한 것이 이미 지난 시가에 산 것으로 적히지 않는가. ready 다음 봉에서 판단하고 그다음 봉 시가에 사므로, 그 시가가 아직 안 지났어야 한다.
+ */
+export function followTimely(ready, now) {
+  if (!Number.isFinite(ready)) return false;
+  const next = (t) => { do t += DAY; while (!isKrxBusinessDay(t)); return t; };
+  return now < kstAt(next(next(kstDayT(ready))), 9, 0);
+}
+/**
+ * 2026-12-23 #F-031: 가족 계좌가 따를 전략을 정하고(core/follow.js), 처음 한 번 가족 계좌를 연구실 전략과 잇는다.
+ * 결정 저장과 같은 batch에 들어간다. FAMILY_FOLLOW=off면 아무것도 안 함. 실제 돈·주문과 무관.
+ */
+export async function followStmts(env, kv, facts, now, usedIds = new Set()) {
+  if (String(env.FAMILY_FOLLOW || 'on') === 'off') return [];
+  if (!followTimely(kv['ready:krx:1d'], now)) return [];
+  // 이 틱이 시작된 뒤 화면에서 가족 설정을 바꿨으면 덮어쓰지 않고 다음 평가로 미룬다
+  const raw = (await env.DB.prepare("SELECT v FROM kv WHERE k = 'family:members'").first())?.v ?? null;
+  if (JSON.stringify(raw ? JSON.parse(raw) : null) !== JSON.stringify(kv['family:members'] ?? null)) return [];
+  const out = [];
+  const { follow, seg } = nextFollow(kv['family:follow'] || null, facts, { now, from: kv['ready:krx:1d'] });
+  if (seg) {
+    kv['family:follow'] = follow;
+    out.push(kvSetStmt(env.DB, 'family:follow', follow));
+    out.push(eventStmt(env.DB, { t: now, kind: 'stage', strategy_id: null, message: `👪 가족 계좌가 따르는 전략: ${seg.name || '없음(현금)'} — ${seg.why}` }));
+  }
+  const link = linkMembers(kv['family:members'], now, usedIds);
+  if (link) {
+    kv['family:members'] = link.state;
+    out.push(kvSetStmt(env.DB, 'family:members', link.state));
+    out.push(eventStmt(env.DB, { t: now, kind: 'stage', strategy_id: null, message: `👪 가족 설정 변경: ${link.entry.text}` }));
+  }
+  return out;
+}
+
 export async function lifecycleTask(env, kv, now, { only = null } = {}) {
   const gates = gatesFrom(env);
   const prev = await lifecycleAll(env.DB);
@@ -82,7 +118,7 @@ export async function lifecycleTask(env, kv, now, { only = null } = {}) {
       Object.defineProperty(paper, '_pts', { value: pts, enumerable: false });
       if (s.timeframe === '1h') paper.days = Math.round((pts.length ? pts[pts.length - 1].t - pts[0].t : 0) / DAY);
       // signal agreement: only for strategies that can be promoted
-      if (!s.benchmarkOnly && !s.researchOnly && !s.external) {
+      if (!s.benchmarkOnly && (!s.researchOnly || s.replayCheck) && !s.external) {
         const ak = `agree:${s.id}`;
         let a = kv[ak];
         if (!a || a.checkedT !== run.last_t) {
@@ -91,6 +127,8 @@ export async function lifecycleTask(env, kv, now, { only = null } = {}) {
           if (replays === 0 && bars <= 160) {
             replays++;
             a = { ...(await signalAgreement(env, kv, s, run)), at: now };
+            // 따르는 가족 장부(replayCheck)는 등급이 없으니, 어긋나기 시작한 날 기록 탭에 한 줄 남긴다
+            if (s.replayCheck && a.matched !== a.total && !(kv[ak] && kv[ak].matched !== kv[ak].total)) stmts.push(eventStmt(env.DB, { t: now, kind: 'stage', strategy_id: s.id, message: `🩺 ${s.name}: 다시 돌린 기록과 체결이 어긋남 ${a.matched}/${a.total}` }));
             kv[ak] = a; stmts.push(kvSetStmt(env.DB, ak, a));
           }
         }
@@ -121,7 +159,8 @@ export async function lifecycleTask(env, kv, now, { only = null } = {}) {
     rows.push({ id: s.id, strategy_id: s.id, family: s.family, version: s.version, stage: ev.stage, label: ev.label, summary: ev.summary, checks: ev.checks, paper_since: paperSince, promoted_t: promoted, btSharpe: bt?.holdout?.sharpe });
     if (!only) {
       facts.push({ id: s.id, name: s.name, market: s.market, cadence: s.cadence, benchmarkOnly: !!s.benchmarkOnly, researchOnly: !!s.researchOnly, simulationOnly: !!s.simulationOnly,
-        sleeve: s.sleeve || null, noBacktest: !!s.noBacktest, candidate: !!s.candidate, stage: ev.stage, growthCandidate: !!s.growthCandidate, dynamicLeverage: !!s.dynamicLeverage,
+        sleeve: s.sleeve || null, noBacktest: !!s.noBacktest, external: !!s.external, overlay: !!(s.overlayOf || s.usesSignals), memberBook: !!s.memberBook, ownStage: ev.stage, prevStage: p?.stage || null,
+        def: s.generated ? { id: s.id, base: s.variantOf, version: s.version, params: s.params, trials: s.priorTrials || 0 } : null, candidate: !!s.candidate, stage: ev.stage, growthCandidate: !!s.growthCandidate, dynamicLeverage: !!s.dynamicLeverage,
         bt: bt ? { dsrLab: bt.dsrLab ?? null, sharpe: bt.holdout?.sharpe ?? null, mdd: bt.holdout?.mdd ?? null } : null,
         paper: paper ? { startT: run.state.startT || null, days: paper.days, rebalances: paper.rebalances, ret: paper.totalReturn, rmRet: paperRiskMatched(paper._pts), mdd: paper.mdd, halted: !!paper.halted, vol: annualVol(paper._pts, s.market, s.timeframe) } : null });
     }
@@ -178,6 +217,7 @@ export async function lifecycleTask(env, kv, now, { only = null } = {}) {
     const log = [...(kv['decision:log'] || []), ...d.changes].slice(-40);
     kv['decision:current'] = d; kv['decision:log'] = log;
     stmts.push(kvSetStmt(env.DB, 'decision:current', d), kvSetStmt(env.DB, 'decision:log', log));
+    stmts.push(...await followStmts(env, kv, facts, now, new Set(Object.values(runs).map((r) => r.strategy_id))));
     for (const c of d.changes) stmts.push(eventStmt(env.DB, { t: now, kind: 'decision', strategy_id: c.id, message: `🤖 자동 결정: ${c.text}` }));
   }
   for (const r of rows) stmts.push(lifecycleStmt(env.DB, r));

@@ -46,10 +46,10 @@ export async function signalsFor(env, strategy, from, toT) {
  * 후보용 새 ETF(CANDIDATE_ETFS)는 준비 표시를 기다리지 않고 수집되므로(collect.js coreKrxCodes), 그 종목을 쓰는
  * 장부는 그 종목들의 수집 커서(krx:cur)까지로 묶는다 — 봉이 늦게 들어와 재생 일치가 깨지지 않게. 기존 장부는 그대로.
  */
-export function readyFor(s, kv) {
+export function readyFor(s, kv, run = null) {
   const ready = kv[`ready:${s.market}:${s.timeframe}`];
   if (!ready || s.market !== 'krx') return ready;
-  const late = (s.universe || []).filter((x) => x in CANDIDATE_ETFS);
+  const late = ((s.readyUniverse ? s.readyUniverse(run) : s.universe) || []).filter((x) => x in CANDIDATE_ETFS);
   if (!late.length) return ready;
   if (late.some((x) => !kv[`bf:krx:${x}`])) return null; // 깊은 과거 시세를 채우기 전에는 시작하지 않음(나중에 채워져 재생이 달라지지 않게)
   const cur = kv['krx:cur'] || {};
@@ -84,7 +84,7 @@ export async function advanceRun(env, kv, strategy, run, toT, maxBars, { windowF
 export async function paperTask(env, kv, now, { maxSteps = 2, strategies = activeStrategies(kv).filter((x) => !x.external) } = {}) {
   const runs = Object.fromEntries((await getRuns(env.DB)).map((r) => [r.id, r]));
   const changed = [];
-  const cands = strategies.map((s) => ({ s, run: runs[`${s.id}:paper`], ready: readyFor(s, kv) }))
+  const cands = strategies.map((s) => ({ s, run: runs[`${s.id}:paper`], ready: readyFor(s, kv, runs[`${s.id}:paper`]) }))
     .filter((x) => x.ready)
     .sort((a, b) => (a.run?.last_t ?? 0) - (b.run?.last_t ?? 0));
   const newRuns = [];

@@ -5,11 +5,13 @@
 //   - quiet hours: instant alerts are queued (events.notified = 2) and go out with the next summary
 import { lifecycleAll, getRuns, kvAll, kvSetStmt } from '../db/store.js';
 import { allStrategies } from '../strategies/index.js';
+import { isFamilyBook } from '../strategies/family.js';
 import { ymd } from '../core/calendar.js';
 import { symName } from '../config.js';
 import { alertText } from './alert-text.js';
 import { labGlance, SECURITY_SQL } from './glance.js';
 import { sourceName } from '../ui/words.js';
+import { familyRows, familyLine } from './family-view.js';
 import { parseSettings, dueSummaries, eventRoute, migrateLegacyGuard, nextSummaries, DEFAULTS, validateSettings } from '../core/notify-schedule.js';
 
 export const QUEUED = 2; // events.notified: 0 = new, 1 = done, 2 = waiting for the next summary
@@ -62,7 +64,7 @@ export async function notifyPending(env, { fetcher = fetch, max = 5, kv = null, 
   let sent = 0;
   for (const e of results) {
     if (!telegramReady(env)) { done.push(e.id); continue; }
-    const route = eventRoute(e.kind, { nowSec: now, settings, strategyId: e.strategy_id });
+    const route = eventRoute(e.kind, { nowSec: now, settings, strategyId: e.strategy_id, family: byId[e.strategy_id] ? isFamily(byId[e.strategy_id]) : null });
     if (route === 'drop') { done.push(e.id); continue; }
     if (route === 'hold') continue; // quiet hours and no summary: stays new, goes out after quiet hours
     // 2026-12-06: security(로그인 알림)는 한 틱 5건 한도에 안 묶임
@@ -93,9 +95,11 @@ export const testActive = (kv, now, t = now) => { const m = testMark(kv); return
 const won = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(Math.round(x)).toLocaleString('ko-KR')}원`;
 const manwon = (x) => (x >= 10000 && x % 10000 === 0 ? `${(x / 10000).toLocaleString('ko-KR')}만` : `${Math.round(x).toLocaleString('ko-KR')}원`);
 const mdU = (t) => { const d = new Date(t * 1000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; }; // 봉 시각(UTC 자정 = 그 거래일)
+/** 계좌 금액을 만드는 시세 출처만(뉴스·지표가 빠진 날에는 금액이 늦지 않는다, #F-030 4). */
+const PRICE_SOURCE = /^(krx:(etf|stock)$|upbit:1|naver$)/;
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 const mdK = (t) => { const d = new Date((t + 9 * 3600) * 1000); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${WEEKDAY[d.getUTCDay()]})`; };
-export const isFamily = (s) => !!(s.memberKey || /^family_/.test(s.id));
+export const isFamily = isFamilyBook; // 옛 PC 봇 규칙 장부(legacy)는 가족 합계에 넣지 않는다
 const plainName = (n) => String(n || '').replace(/\s*\(.*\)$/, '').replace(/^[^:]{1,12}:\s*/, ''); // '레버리지 비교: …' 같은 내부 꼬리표도 뗌
 
 const LIGHT = { ok: '🟢', watch: '🟡', wait: '🟡', look: '🟢', act: '🔴' };
@@ -124,7 +128,19 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null, 
   let since = now - 86400;
   const top = await glanceLines(env, kv, now, { fromCron, halted: fam.filter((s) => runs[s.id].state.halted).map((s) => s.profile || plainName(s.name)) });
   let famMove = null; // '바뀐 것' 줄에 쓸 가족 계좌 변화
-  if (fam.length) {
+  const linked = strats.filter((s) => isFamily(s) && !s.closed && s.follows !== undefined);
+  if (linked.length) {
+    // 2026-12-23 #F-030·#F-031: 사람마다 한 줄(지금 얼마 · 산 것 · 왜/다음). 두 사람 금액을 더한 숫자는 쓰지 않는다.
+    const rows = familyRows(linked.map((s) => ({ book: s, state: runs[s.id]?.state })), kv['family:follow'] || null);
+    for (const r of rows) lines.push(`💰 ${familyLine(r)}${r.next ? ` · ${r.next}` : ''}`);
+    const whys = [...new Set(rows.map((r) => r.why).filter(Boolean))];
+    if (whys.length) lines.push(`📦 왜: ${whys.join(' / ')}`);
+    const live = fam.filter((s) => runs[s.id].state.lastT);
+    if (live.length) {
+      since = Math.max(...live.map((s) => runs[s.id].state.lastT));
+      famMove = `가족 계좌 ${live.map((s) => { const st = runs[s.id].state, d = st.equity - (st.dayStartEquity ?? st.equity); return `${s.profile} ${Math.round(d) === 0 ? '그대로' : won(d)}`; }).join('·')}`;
+    } else famMove = '가족 계좌 새로 시작';
+  } else if (fam.length) {
     let eq = 0, init = 0, prevBar = 0, week = 0, lastT = 0;
     for (const s of fam) {
       const st = runs[s.id].state;
@@ -162,7 +178,7 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null, 
   for (const n of top.notes) lines.push(`⏸️ ${n}`);
 
   // 연구 계좌 중 지금 수익률이 가장 높은 것(대시보드 topAccount와 같은 거르기)
-  const lab = strats.filter((s) => runs[s.id] && !s.benchmarkOnly && !s.sleeve && !s.closed && !isFamily(s) && lc[s.id]?.stage !== 'retired');
+  const lab = strats.filter((s) => runs[s.id] && !s.benchmarkOnly && !s.sleeve && !s.closed && !isFamily(s) && !s.legacyFamily && lc[s.id]?.stage !== 'retired');
   if (lab.length) {
     const ret = (s) => runs[s.id].state.equity / runs[s.id].state.initialCash - 1;
     const best = lab.sort((a, b) => ret(b) - ret(a))[0];
@@ -175,7 +191,7 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null, 
   try {
     const { results } = await env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all();
     const bad = (results || []).filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400);
-    if (bad.length) lines.push(`⚠️ 자료가 잘 안 들어오는 곳 ${bad.length}개(${bad.slice(0, 3).map((b) => sourceName(b.source)).join(', ')}) — 위 숫자가 늦을 수 있어요`);
+    if (bad.length) lines.push(`⚠️ 자료가 잘 안 들어오는 곳 ${bad.length}개(${bad.slice(0, 3).map((b) => sourceName(b.source)).join(', ')})${bad.some((b) => PRICE_SOURCE.test(b.source)) ? ' — 위 숫자가 늦을 수 있어요' : ' — 가족·연구 계좌 숫자에는 영향이 없어요'}`);
   } catch { /* 줄 하나 빠질 뿐 */ }
   for (const e of queued.slice(0, 5)) lines.push(`🔔 ${alertText(e, { todo: false, strategy: strats.find((s) => s.id === e.strategy_id) || null })}`);
   if (queued.length > 5) lines.push(`🔔 외 ${queued.length - 5}건(연구실 [기록] 탭)`);

@@ -12,7 +12,9 @@ import { FEEDS } from './data/feeds.js';
 import { marketSignalsView } from './jobs/market-signals.js';
 import { membersView } from './core/members.js';
 import { criteriaView } from './core/criteria.js';
-import { familySignalDetail } from './strategies/family.js';
+import { familySignalDetail, isFamilyBook } from './strategies/family.js';
+import { familyRows, followHistory } from './jobs/family-view.js';
+import { learnLines } from './jobs/learn-view.js';
 import { withNextCheck } from './core/decision.js';
 import { labGlance, labChanges, GLANCE_KEYS, SECURITY_SQL } from './jobs/glance.js';
 
@@ -33,7 +35,7 @@ function positionsOf(state) {
 }
 
 // kv keys the overview needs (everything else in kv — cursors, backfill state, research trials — is skipped).
-const OVERVIEW_KV = ['family:members', 'candidates:released', 'candidates:status', 'criteria:log', 'ai:scorecard', 'ai:cross', 'decision:current', 'decision:log', 'paper:weekly', 'ai:consistency', 'research:leverage', 'variants', 'crypto:universe', 'sleeve:aggressive:stopped', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'cov:krx:1d', 'cov:crypto:1d', 'cov:crypto:1h', 'research:lastImport', 'research:lastError', 'research:checkedAt'];
+const OVERVIEW_KV = ['family:members', 'family:follow', 'research:trials', 'candidates:released', 'candidates:status', 'criteria:log', 'ai:scorecard', 'ai:cross', 'decision:current', 'decision:log', 'paper:weekly', 'ai:consistency', 'research:leverage', 'variants', 'crypto:universe', 'sleeve:aggressive:stopped', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'cov:krx:1d', 'cov:crypto:1d', 'cov:crypto:1h', 'research:lastImport', 'research:lastError', 'research:checkedAt'];
 const OVERVIEW_KV_ALL = [...new Set([...OVERVIEW_KV, ...GLANCE_KEYS])]; // 2026-12-22: 맨 위 '지금 상태·할 일' 판정에 쓰는 열쇠를 더함
 const parseKv = (rows) => { const o = {}; for (const r of rows) { try { o[r.k] = JSON.parse(r.v); } catch { o[r.k] = r.v; } } return o; };
 const btFromRow = (r) => ({ ...r, summary: JSON.parse(r.summary) });
@@ -132,7 +134,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     strategies.push({
       id: s.id, name: s.name, market: s.market, timeframe: s.timeframe, description: s.description, family: s.family, version: s.version,
       cadence: s.cadence, sleeve: s.sleeve || null, researchOnly: !!s.researchOnly, simulationOnly: !!s.simulationOnly, benchmarkOnly: !!s.benchmarkOnly, overlayOf: s.overlayOf || null, profile: s.profile || null,
-      closed: !!s.closed, memberKey: s.memberKey || null, book: s.book || null, growthCandidate: !!s.growthCandidate, dynamicLeverage: !!s.dynamicLeverage,
+      closed: !!s.closed, memberKey: s.memberKey || null, legacyFamily: !!s.legacyFamily, follows: s.follows, book: s.book || null, growthCandidate: !!s.growthCandidate, dynamicLeverage: !!s.dynamicLeverage,
       trials: trialsFor(s, ALL), generated: !!s.generated, variantOf: s.variantOf || null,
       stage: l?.stage || (s.benchmarkOnly ? 'benchmark' : 'backtest'), label: l?.label || (s.benchmarkOnly ? '기준선' : '백테스트 중'),
       summary: l?.summary || '첫 평가를 기다리는 중', checks: l?.checks || [], paperSince: l?.paper_since || null, promotedT: l?.promoted_t || null,
@@ -156,7 +158,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
   const slInit = sl.reduce((a, x) => a + x.paper.initial, 0), slEq = sl.reduce((a, x) => a + x.paper.equity, 0);
   const labBt = bts.map((r) => r.summary).filter((x) => x?.labTrials).sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0))[0];
   // 2026-12-22: 첫 화면 맨 위 세 칸(지금 상태·오늘 바뀐 것·할 일). 읽기만 함 — 이미 읽은 장부·기록으로 만든다.
-  const books = strategies.map((s) => ({ id: s.id, name: s.name, label: s.profile, family: !!s.memberKey, bench: s.benchmarkOnly, closed: s.closed, timeframe: s.timeframe, state: byRun[`${s.id}:paper`]?.state })).filter((b) => b.state && !b.closed);
+  const books = strategies.map((s) => ({ id: s.id, name: s.name, label: s.profile, family: !!s.memberKey, linked: s.follows !== undefined, bench: s.benchmarkOnly, closed: s.closed, timeframe: s.timeframe, state: byRun[`${s.id}:paper`]?.state })).filter((b) => b.state && !b.closed);
   const glance = {
     ...labGlance({ kv, healthRows: health, security: rSec.results, halted: books.filter((b) => b.family && b.state.halted).map((b) => b.label), now }),
     changes: labChanges({ books, fills: fills.map((f) => ({ ...f, name: symName(f.sym) })), decision: kv['decision:current'] || null, decisionLog: kv['decision:log'] || [], now }),
@@ -170,6 +172,9 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     },
     decision: withNextCheck(kv['decision:current'] || null, now), // #F-022: '다음 점검'은 보여 주는 시각 기준
     members: membersView(kv['family:members']),
+    familyNow: familyRows(ALL.filter((s) => isFamilyBook(s) && !s.closed).map((s) => ({ book: s, state: byRun[`${s.id}:paper`]?.state })), kv['family:follow'] || null), // 2026-12-23: 사람마다 지금 얼마·산 것·왜·다음
+    learn: learnLines(kv),
+    followHistory: followHistory(kv['family:follow'] || null).slice(0, 10),
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),
     aiScorecard: kv['ai:scorecard'] ? (({ scored, ...x }) => x)(kv['ai:scorecard']) : null,
@@ -210,7 +215,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
  */
 export async function familyTodayView(db, strategies) {
   try {
-    const books = strategies.filter((s) => s.memberBook || /^family_/.test(s.id));
+    const books = strategies.filter((s) => isFamilyBook(s) && !s.closed);
     const fam = books[0];
     if (!fam) return null;
     const syms = [...new Set(fam.universe || [])];

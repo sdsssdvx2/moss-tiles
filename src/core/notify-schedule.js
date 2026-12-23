@@ -143,11 +143,11 @@ export function nextSummaries({ nowSec, settings: s, sent = {} }) {
 }
 
 /** What to do with one new event now: 'send' | 'queue' (next summary) | 'drop'. */
-export function eventRoute(kind, { nowSec, settings: s, strategyId = null }) {
+export function eventRoute(kind, { nowSec, settings: s, strategyId = null, family = null }) {
   if (kind === 'security') return 'send'; // 2026-12-06 로그인 새 기기·잠금 알림: 알림 끔·조용한 시간과 상관없이 바로(auth-alert.js)
   if (s.style === 'simple') {
     // 가족 계좌가 손실 한도로 멈춘 것은 사용자가 보는 숫자라 보냄(12-06 레드팀). 연구 계좌 멈춤은 화면에만.
-    if (!SIMPLE_KINDS.includes(kind) && !(kind === 'halt' && /^family_/.test(String(strategyId || '')))) return 'drop';
+    if (!SIMPLE_KINDS.includes(kind) && !(kind === 'halt' && (family ?? /^family_/.test(String(strategyId || ''))))) return 'drop';
     if (inQuiet(kstNow(nowSec).min, s)) return s.summaryTimes.length ? 'queue' : 'hold';
     return 'send';
   }

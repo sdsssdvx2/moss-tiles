@@ -60,7 +60,7 @@ button.danger{background:none;border:1px solid var(--bad);color:var(--bad);borde
 @media (max-width:520px){.books{grid-template-columns:1fr}}
 .famc .big{font-size:22px;font-weight:800;letter-spacing:-.4px;white-space:nowrap}.capbar{position:relative;margin-top:10px}.capbar .cap{position:absolute;top:-3px;width:2px;height:14px;margin-left:-1px;background:var(--ink);border-radius:1px}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-left:6px;visibility:hidden}.spin.on{visibility:visible}@keyframes sp{to{transform:rotate(360deg)}}
-.glance{padding:4px 16px;word-break:keep-all;overflow-wrap:anywhere}.glance .g{padding:13px 0;border-top:1px solid var(--line)}.glance .g:first-of-type{border-top:0}.glance .q{font-size:12.5px;font-weight:700;color:var(--muted)}.glance .a{font-size:20px;font-weight:800;letter-spacing:-.4px;line-height:1.35;margin-top:1px}.glance .a i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:var(--muted)}.glance .a.ok i{background:var(--ok)}.glance .a.warn i{background:var(--warn)}.glance .a.bad i{background:var(--bad)}.glance .a.ok{color:var(--ok)}.glance .a.warn{color:var(--warn)}.glance .a.bad{color:var(--bad)}.glance ul{margin:4px 0 0;padding:0;list-style:none}.glance li{font-size:14.5px;color:var(--ink);padding:2px 0}.glance li.s{color:var(--ink2);font-size:13.5px}
+.glance{padding:4px 16px;word-break:keep-all;overflow-wrap:anywhere}.fgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:8px 0 4px}.fg{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.fh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.fh .big{font-size:20px;font-weight:800;letter-spacing:-.4px}.glance .g{padding:13px 0;border-top:1px solid var(--line)}.glance .g:first-of-type{border-top:0}.glance .q{font-size:12.5px;font-weight:700;color:var(--muted)}.glance .a{font-size:20px;font-weight:800;letter-spacing:-.4px;line-height:1.35;margin-top:1px}.glance .a i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:var(--muted)}.glance .a.ok i{background:var(--ok)}.glance .a.warn i{background:var(--warn)}.glance .a.bad i{background:var(--bad)}.glance .a.ok{color:var(--ok)}.glance .a.warn{color:var(--warn)}.glance .a.bad{color:var(--bad)}.glance ul{margin:4px 0 0;padding:0;list-style:none}.glance li{font-size:14.5px;color:var(--ink);padding:2px 0}.glance li.s{color:var(--ink2);font-size:13.5px}
 .skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--chip),var(--line),var(--chip));background-size:200% 100%;animation:sk 1.2s ease-in-out infinite;margin:8px 0}@keyframes sk{to{background-position:-200% 0}}
 .nf{display:grid;gap:12px;margin-top:6px}.nf .lbl{font-size:12.5px;font-weight:700;color:var(--ink2);margin-bottom:4px}
 .nf select{font:inherit;font-size:15px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:42px}
@@ -143,7 +143,7 @@ function detail(s){
 // 2026-12-05 #F-023: 옛 큰 숫자 칸(전략 이름 + 24.8%)을 '맡겼으면 벌었을 돈'이나 '과거 최고 전략'으로 읽지 않게 —
 // 무엇의 숫자인지(가짜 돈 모의 계좌·며칠째·거래 몇 번), 같은 판단의 배율만 다른 계좌는 한 묶음, 표본이 적으면 '아직 운', 기준까지 남은 것.
 const RUNDAYS=p=>p&&p.startT?Math.max(0,Math.floor(((DATA.now||Date.now()/1000)-p.startT)/86400)):0;
-function topAccount(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&!s.sleeve&&!s.closed&&!s.memberKey&&s.stage!=='retired');if(!S.length)return null;
+function topAccount(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&!s.sleeve&&!s.closed&&!s.memberKey&&!s.legacyFamily&&s.stage!=='retired');if(!S.length)return null;
   const best=S.slice().sort((a,b)=>b.paper.ret-a.paper.ret)[0];const grp=best.ruleGroup?DATA.strategies.filter(s=>s.paper&&s.ruleGroup===best.ruleGroup).sort((a,b)=>a.paper.ret-b.paper.ret):[best];
   return {best,grp}}
 function untilLive(s){if(s.simulationOnly)return '이 계좌는 선물 시뮬레이션이라 실제 돈 연결 대상이 아니에요(비교용).';
@@ -164,9 +164,9 @@ function pace(){const S=DATA.strategies.filter(s=>s.paper&&!s.benchmarkOnly&&s.s
   const idle=S.filter(s=>!(s.positions||[]).some(p=>p.sym!=='153130')).length;
   return '<div class="notice"><b>왜 숫자가 잘 안 바뀌나요?</b> 모의투자 시작 후 국내 '+days('krx')+'거래일 · 코인 '+days('crypto')+'일째입니다. 국내 일봉은 <b>다음 날 아침 8:40 무렵</b> 반영되고, ETF 추세 전략은 <b>매주 마지막 거래일에만</b> 판단합니다. 지금은 비교용을 뺀 가짜 돈 계좌 '+S.length+'개 중 <b>'+idle+'개가 현금·단기채권만</b> 들고 있습니다(하락장에서는 사지 않는 규칙). 모의 검증 통과에는 최소 20거래일과 <b>실제 조정(체결이 난 날) 12회 이상</b>이 필요합니다(주 1회 판단 전략은 보통 몇 달).</div>'}
 // 2026-12-06 #F-021 ③: 계좌·전략 수는 이 한 곳에서만 세고, 화면의 모든 문장이 여기서 숫자를 가져간다(23·28·32가 따로 보이던 것).
-function counts(){const S=DATA.strategies.filter(s=>s.paper&&s.stage!=='retired'&&!s.closed);const st=S.filter(s=>!s.benchmarkOnly&&!s.memberKey);
+function counts(){const S=DATA.strategies.filter(s=>s.paper&&s.stage!=='retired'&&!s.closed);const st=S.filter(s=>!s.benchmarkOnly&&!s.memberKey&&!s.legacyFamily);
   return {all:S.length,acc:st.length,strat:new Set(st.map(s=>s.ruleGroup||s.id)).size,grp:st.filter(s=>s.ruleGroup).length,fam:S.filter(s=>s.memberKey&&!s.benchmarkOnly).length,bench:S.filter(s=>s.benchmarkOnly).length}}
-function countLine(){const c=counts();return '가짜 돈 계좌 '+c.all+'개 = 전략 '+c.strat+'개'+(c.grp>1?'(배율만 다른 BTC 선물 계좌 '+c.grp+'개를 1개로 셈 — 계좌로는 '+c.acc+'개)':'')+' + 가족 장부 '+c.fam+'개 + 비교용 그냥 보유·적립 '+c.bench+'개'}
+function countLine(){const c=counts(),old=DATA.strategies.filter(s=>s.legacyFamily&&s.paper&&!s.closed).length;return '가짜 돈 계좌 '+c.all+'개 = 전략 '+c.strat+'개'+(c.grp>1?'(배율만 다른 BTC 선물 계좌 '+c.grp+'개를 1개로 셈 — 계좌로는 '+c.acc+'개)':'')+' + 가족 장부 '+c.fam+'개 + 비교용 그냥 보유·적립 '+c.bench+'개'+(old?' + 옛 PC 봇 규칙 '+old+'개':'')}
 // 2026-12-06 #F-021 ③: 화면에만 쓰는 말 바꾸기(서버 자료·id·텔레그램 글은 그대로). 알파벳 이름표(A.·E.…)를 떼고,
 // "(A와 같은 …)"은 그 전략 이름으로, 빗썸 경보 단계 DANGER·WARNING과 '백테스트 미통과'는 쉬운 말로. 값만 바꾸고 키는 안 건드림.
 let PLAIN=t=>t;
@@ -183,17 +183,25 @@ const GLANCE_OLD=30*60;
 function glanceView(D,nowS,fails){const at=D.cachedAt||D.now||0,G=D.glance,old=nowS-at>=GLANCE_OLD;
   if(!G||old||fails>0)return {level:'unknown',state:'지금 상태를 확인하지 못했어요',stateLines:[at?'마지막으로 확인한 때: '+kst(at)+' (한국 시간)':'아직 받은 자료가 없어요'],changes:G&&!old?G.changes||[]:[],todo:'아직 알 수 없어요',todoLines:[fails>0?'서버에 닿지 않아요. 저절로 다시 해 봐요. 한참 이러면 서버를 봐야 해요':'화면 맨 아래 [새로고침]을 눌러 보세요'],notes:[]};
   return G}
+// 2026-12-23 #F-030 6: 가족 계좌는 사람마다 따로(지금 얼마 · 산 것 · 다음). 두 사람을 더한 숫자는 안 쓴다. 글은 서버(src/jobs/family-view.js).
+function famLinked(){return (DATA.familyNow||[]).filter(r=>r.linked)}
+function famGlance(){const R=famLinked();if(!R.length)return '';const why=[...new Set(R.map(r=>r.why).filter(Boolean))];
+  const one=r=>'<div class="fg"><div class="fh"><b>'+esc(r.label)+'</b><span class="num big">'+won(r.equity)+'</span></div><div class="meta">가짜 돈 '+esc(r.budgetText)+'으로 시작'+(r.diff?' · <span class="num '+cls(r.diff)+'">'+(r.diff>0?'+':'−')+won(Math.abs(r.diff))+'</span>':' · 그대로')+'</div><div class="reason">'+(r.held.length?'<b>산 것</b> '+esc(r.bought):'<b>'+esc(r.bought)+'</b>')+'</div>'+(r.next?'<div class="meta">'+esc(r.next)+'</div>':'')+'</div>';
+  return '<div class="g"><div class="q">가족 계좌</div><div class="fgs">'+R.map(one).join('')+'</div>'+(why.length?'<ul>'+why.map(x=>'<li class="s">'+esc(x)+'</li>').join('')+'</ul>':'')+'</div>'}
+function learnCard(){const L=DATA.learn||[];return L.length?'<details data-k="learn" class="fold"><summary>어떻게 배우나 <span class="meta">— 규칙을 시험해 통과한 것만 써요</span></summary><ul style="margin:0 0 12px 18px;padding:0">'+L.map(x=>'<li class="reason" style="margin:4px 0">'+esc(x)+'</li>').join('')+'</ul></details>':''}
 function glanceCard(){const G=glanceView(DATA,Date.now()/1000,FAILS);
   const bad=G.level==='act',warnS=G.level==='watch'||G.level==='wait'||G.level==='unknown'||(G.level==='look'&&(G.stateLines||[]).length),li=(L,c)=>(L||[]).length?'<ul>'+L.map(x=>'<li'+(c?' class="s"':'')+'>'+esc(x)+'</li>').join('')+'</ul>':'';
   const row=(q,c,a,body)=>'<div class="g"><div class="q">'+q+'</div>'+(a?'<div class="a '+c+'"><i aria-hidden="true"></i>'+esc(a)+'</div>':'')+body+'</div>';
   return '<section class="card glance" id="glance" data-level="'+esc(G.level)+'" aria-label="한눈에 보기">'
     +row('지금 상태',bad?'bad':warnS?'warn':'ok',G.state,li(G.stateLines)+li(['가짜 돈으로만 연습하는 중이에요. 실제 돈은 들어가 있지 않아요'].concat(G.notes||[]),1))
+    +famGlance()
     +row('오늘 바뀐 것','','',li((G.changes||[]).length?G.changes:['아직 확인하지 못했어요']))
     +row('할 일',bad?'bad':G.level==='ok'?'ok':'warn',G.todo,li(G.todoLines,G.level==='ok'||G.level==='watch'))+'</section>'}
 // 2026-12-05 #F-021: 맨 위에 지금 상태를 사람 말 세 줄로 + '실제 돈' 자리 + 옛 주식봇(PC)이 어디로 갔는지.
 function statusCard(){const D=DATA.decision,M=((DATA.members||{}).members)||[],F=famSig();const L=[];
   const fam=M.map(m=>({m,s:famBook(m)})).filter(x=>x.s&&x.s.paper);const names=M.map(m=>esc(m.label)+' '+Math.round(m.budgetKrw/10000)+'만').join('·');
-  if(fam.length&&fam.every(x=>!x.s.paper.fills&&!(x.s.positions||[]).length)){
+  const FL=famLinked();if(FL.length)L.push('<b>가족 가상 계좌</b>: '+FL.map(r=>esc(r.label)+' '+won(r.equity)+' ('+esc(r.bought)+')').join(' · ')+'. '+[...new Set(FL.map(r=>esc(r.why)))].filter(Boolean).join(' / ')+'. (자세히는 [가족] 탭)');
+  else if(fam.length&&fam.every(x=>!x.s.paper.fills&&!(x.s.positions||[]).length)){
     const why=x=>{const b=(x.checks||[]).filter(c=>!c.ok);return b.length?esc(x.name.replace('KODEX ',''))+' — '+b.map(c=>esc((FBAD[c.key]||pct)(c.value))).join(', '):''};
     const ws=F?F.syms.map(why).filter(Boolean):[];
     L.push('<b>가족 가상 계좌('+names+' 원)가 그대로인 까닭</b>: 가족 규칙은 사는 조건 5개(최근 오름세·덜 흔들림 등)가 모두 맞는 날에만 사는데, 아직 그런 날이 없어 한 번도 산 적이 없어요.'+(ws.length?' '+esc(famWhen(F))+' 안 맞는 조건: '+ws.join(' / ')+'.':'')+' (자세히는 [가족] 탭)')}
@@ -281,10 +289,12 @@ function famCard(m,F){const s=famBook(m),p=s&&s.paper;let h='<div class="card fa
   h+='<div class="meta" style="margin-top:6px">같은 기간('+day(p.startT)+'부터) KODEX 200TR을 그냥 들고 있었으면 <b class="'+cls(p.benchRet)+'">'+pct(p.benchRet)+'</b></div>';
   if((s.positions||[]).length)h+='<h3>보유</h3><table>'+s.positions.map(x=>'<tr><td>'+esc(x.name)+'</td><td class="r num">'+won(x.value)+'</td><td class="r num">'+pabs(x.weight,0)+'</td><td class="r num '+cls(x.pnlPct)+'">'+pct(x.pnlPct)+'</td></tr>').join('')+'</table>';
   const held=new Set((s.positions||[]).map(x=>x.sym));
-  if(F){const top=famTop(F,held),room=cap!=null?Math.min(s.risk.maxPositionWeight??1,cap-inv):null;h+='<h3>최근 판단 <span class="s">'+esc(famWhen(F))+'</span></h3>'+F.syms.map(x=>{const v=famVerdict(x,held.has(x.sym),x.sym===top&&!p.halted,room);return '<div class="reason"><b>'+esc(x.name)+'</b> — <span class="'+v[1]+'">'+esc(p.halted&&!held.has(x.sym)?'위험중단 중이라 안 삼':v[0])+'</span></div>'}).join('')}
-  if((s.pending||[]).length)h+='<h3>다음 거래일 시가 주문(가상)</h3>'+s.pending.map(o=>'<div class="reason"><span class="side '+(o.side==='BUY'?'buy':'sell')+'">'+(o.side==='BUY'?'삼':'팖')+'</span> '+esc(((s.universe||[]).find(u=>u.sym===o.sym)||{}).name||o.sym)+' '+esc(o.reason||'')+'</div>').join('');
+  const N=famLinked().find(r=>r.id===s.id);
+  if(N){h+='<h3>따르는 전략</h3><div class="reason"><b>'+esc(N.follow.name||'없음 — 현금으로 기다림')+'</b>'+(N.follow.plain?' — '+esc(N.follow.plain):'')+'</div><div class="reason"><b>왜</b> '+esc(N.why)+'</div>'+(N.next?'<div class="reason"><b>다음</b> '+esc(N.next)+'</div>':'')+(N.follow.sinceText?'<div class="meta">'+esc(N.follow.sinceText)+'부터 따라요 · 단기채권 몫은 사지 않고 현금으로 둬요</div>':'')}
+  else if(F){const top=famTop(F,held),room=cap!=null?Math.min(s.risk.maxPositionWeight??1,cap-inv):null;h+='<h3>최근 판단 <span class="s">'+esc(famWhen(F))+'</span></h3>'+F.syms.map(x=>{const v=famVerdict(x,held.has(x.sym),x.sym===top&&!p.halted,room);return '<div class="reason"><b>'+esc(x.name)+'</b> — <span class="'+v[1]+'">'+esc(p.halted&&!held.has(x.sym)?'위험중단 중이라 안 삼':v[0])+'</span></div>'}).join('')}
+  if((s.pending||[]).length)h+='<h3>다음 거래일 시가 주문(가상)</h3>'+s.pending.map(o=>'<div class="reason"><span class="side '+(o.side==='BUY'?'buy':'sell')+'">'+(o.side==='BUY'?'삼':'팖')+'</span> '+esc(((s.universe||[]).find(u=>u.sym===o.sym)||{}).name||o.sym)+' '+esc(N?String(o.reason||'').replace(/^[^:]{2,30}: /,''):o.reason||'')+'</div>').join('');
   const rec=(F&&F.recent&&F.recent[s.id])||s.recent||[];const buyNow=!!(F&&!p.halted&&F.syms.some(x=>x.sig==='BUY'&&!held.has(x.sym)));
-  h+='<h3>최근 가상 주문</h3>'+(rec.length?'<table>'+rec.slice(0,5).map(f=>'<tr><td class="meta num" style="width:84px">'+day(f.t).slice(5)+'</td><td><span class="side '+(f.side==='BUY'?'buy':'sell')+'">'+(f.side==='BUY'?'삼':'팖')+'</span> '+esc(f.name)+'</td><td class="r num">'+won(f.price*f.qty)+'</td></tr>').join('')+'</table>':'<div class="empty">'+(!p.fills&&!(s.pending||[]).length&&!buyNow?'아직 없어요 — 사는 조건이 맞은 날이 없었어요.':'최근 기록에 없어요.')+'</div>');
+  h+='<h3>최근 가상 주문</h3>'+(rec.length?'<table>'+rec.slice(0,5).map(f=>'<tr><td class="meta num" style="width:84px">'+day(f.t).slice(5)+'</td><td><span class="side '+(f.side==='BUY'?'buy':'sell')+'">'+(f.side==='BUY'?'삼':'팖')+'</span> '+esc(f.name)+'</td><td class="r num">'+won(f.price*f.qty)+'</td></tr>').join('')+'</table>':'<div class="empty">'+(!p.fills&&!(s.pending||[]).length&&!buyNow?N?'아직 없어요.':'아직 없어요 — 사는 조건이 맞은 날이 없었어요.':'최근 기록에 없어요.')+'</div>');
   return h+'</div>'}
 function famRules(F){if(!F)return '<div class="card"><h3 style="margin-top:0">사는 조건 하나씩 보기</h3><div class="empty">판단 근거를 불러오는 중이에요(다음 갱신 때 나타나요).</div></div>';
   let h='<div class="card"><h3 style="margin-top:0">사는 조건 하나씩 보기 <span class="s">'+esc(famWhen(F))+' · 가족 장부 모두 같은 규칙</span></h3><div class="meta">다섯 개가 <b>모두</b> 맞는 날에만 다음 거래일 시가에 삽니다. 하루 한 종목만, 이미 가진 종목은 더 안 사고, 판 뒤 10거래일 안에는 같은 종목을 다시 안 삽니다. 장부가 실제로 쓰는 계산과 같은 함수예요.</div>';
@@ -292,6 +302,7 @@ function famRules(F){if(!F)return '<div class="card"><h3 style="margin-top:0">�
     if(!x.checks||!x.checks.length){h+='<div class="empty">'+esc(x.reason||'자료 부족')+'</div></div>';continue}
     h+='<ul class="checks">'+x.checks.map(c=>'<li><span class="ck '+(c.ok?'ok':'no')+'">'+(c.ok?'✓':'✗')+'</span>'+esc(c.need)+' <span class="meta num">('+esc((FCK[c.key]||pct)(c.value))+')</span></li>').join('')+'</ul></div>'}
   return h+'</div>'}
+function followCard(){const H=DATA.followHistory||[];return '<div class="card"><h3 style="margin-top:0">따르는 전략은 어떻게 정하나</h3><div class="reason">과거 검증을 통과해 가짜 돈으로 시험 중인 국내 전략(비교·연구용은 빼고) 중 실력 확률이 가장 높은 하나를 따라요. 수익이 좋아 보인다고 갈아타지 않고, 그 전략이 탈락하거나 멈출 때만 팔고 바꿔요. 통과한 것이 없으면 현금으로 기다려요.</div>'+(H.length?'<h3>바뀐 기록</h3>'+H.map(x=>'<div class="reason"><b>'+esc(x.day)+'</b> '+esc(x.name)+' <span class="meta">'+esc(x.why)+'</span></div>').join(''):'')+'</div>'}
 function famNow(){const M=DATA.members,F=famSig();if(!M||!M.members||!M.members.length)return '';
   const rows=M.members.map(m=>{const s=famBook(m),p=s&&s.paper;if(!p)return '<div class="reason"><b>'+esc(m.label)+'</b> — 다음 거래일부터 시작</div>';const inv=p.equity>0?(p.equity-p.cash)/p.equity:0;return '<div class="reason"><b>'+esc(m.label)+'</b> 가상 '+won(p.equity)+' <span class="num '+cls(p.ret)+'">'+pct(p.ret)+'</span> · 투자 '+pabs(inv,0)+' · 같은 기간 KODEX 200TR 그냥 보유 <span class="num '+cls(p.benchRet)+'">'+pct(p.benchRet)+'</span></div>'}).join('');
   let why='';if(F){const top=famTop(F);why='<div class="meta" style="margin-top:4px">'+esc(famWhen(F))+': '+F.syms.map(x=>esc(x.name)+' '+(x.sig==='BUY'?(x.sym===top?'사는 조건 맞음':'조건 맞음(한 종목만 삼)'):x.sig==='WAIT'?'보류':'안 삼('+esc(famBad(x,1)||x.reason||'')+')')).join(' · ')+'</div>'}
@@ -299,7 +310,7 @@ function famNow(){const M=DATA.members,F=famSig();if(!M||!M.members||!M.members.
 function viewFamily(){const M=DATA.members;if(!M)return '<div class="card"><div class="empty">가족 설정을 불러오는 중이에요.</div></div>';const P=M.profiles||{};
   const st=id=>DATA.strategies.find(s=>s.id===id);
   const popt=(cur)=>Object.entries(P).map(([k,v])=>'<label><input type="radio" name="profile" value="'+k+'"'+(k===cur?' checked':'')+'>'+esc(v.label)+'</label>').join('');
-  let h=M.members.map(m=>famCard(m,famSig())).join('')+famRules(famSig())+'<div class="card fam"><h3 style="margin-top:0">가족 구성원과 금액 (가상 돈)</h3><div class="notice">여기서 바꾸는 것은 <b>가상 장부</b>뿐이에요. 금액이나 성향을 바꾸면 그 사람의 <b>새 장부가 다음 거래일부터</b> 새 금액으로 시작하고, 이전 장부는 기록으로 남아요. 이름만 바꾸면 장부는 그대로예요. 투자 한도 같은 세부 숫자는 성향에 따라 시스템이 정해요.</div><div id="fmsg" class="meta" role="status"></div>';
+  let h=M.members.map(m=>famCard(m,famSig())).join('')+(famLinked().length?followCard():famRules(famSig()))+'<div class="card fam"><h3 style="margin-top:0">가족 구성원과 금액 (가상 돈)</h3><div class="notice">여기서 바꾸는 것은 <b>가상 장부</b>뿐이에요. 금액이나 성향을 바꾸면 그 사람의 <b>새 장부가 다음 거래일부터</b> 새 금액으로 시작하고, 이전 장부는 기록으로 남아요. 이름만 바꾸면 장부는 그대로예요. 투자 한도 같은 세부 숫자는 성향에 따라 시스템이 정해요.</div><div id="fmsg" class="meta" role="status"></div>';
   for(const m of M.members){const s=st(m.bookId),p=s&&s.paper;
     h+='<form data-mkey="'+esc(m.key)+'" style="border-top:1px dashed var(--line);padding-top:8px;margin-top:8px"><div class="mrow"><div><label class="s">이름</label><input type="text" name="label" maxlength="'+M.limits.nameMax+'" value="'+esc(m.label)+'" required></div><div><label class="s">금액(만 원)</label><input type="number" name="man" min="'+(M.limits.minKrw/10000)+'" max="'+(M.limits.maxKrw/10000)+'" step="1" value="'+(m.budgetKrw/10000)+'" required inputmode="numeric"></div></div><div class="opt" role="radiogroup" aria-label="성향">'+popt(m.profile)+'</div>';
     h+='<div class="meta" style="margin-top:6px">'+(p?'지금 장부: 가상 '+won(p.equity)+' ('+pct(p.ret)+') · '+day(p.startT)+' 시작':'새 장부가 다음 거래일부터 시작해요')+' · 투자 상한 '+pabs((P[m.profile]||{}).maxTotal,0)+' · 공격 장부 몫 상한 '+pabs((P[m.profile]||{}).growthMaxShare,0)+'</div><div class="acts"><button class="pri" type="submit">저장</button>'+(M.members.length>1?'<button class="danger" type="button" data-rm="'+esc(m.key)+'" data-name="'+esc(m.label)+'">빼기</button>':'')+'</div></form>'}
@@ -339,7 +350,7 @@ function restOfRank(){const sorted=[...DATA.strategies].sort((a,b)=>(STAGE_ORDER
   // 2026-12-06 #F-021 ③: 첫 화면은 '지금 상태 · 두 물음 · 결론 · 가장 높은 모의 계좌'까지만 펼침. 나머지(주간 성과표·계좌 카드 전부·코인 시장 신호)는 접어 둠.
   // 가족 장부 요약(famNow)은 '지금 상태' 첫 줄·[가족] 탭과 겹쳐서 뺌.
   const W=DATA.weeklyScorecard||[];const MS=DATA.marketSignals;
-  return statusCard()+realMoneyCard()+oldBotCard()+conclusionCard()+hero()+
+  return statusCard()+realMoneyCard()+oldBotCard()+conclusionCard()+hero()+learnCard()+
     '<details data-k="weekly" class="fold"><summary>📊 주간 성과표 <span class="meta">— 매주 월요일 아침에 새로 찍어요'+(W.length?' · 지난 표 '+esc(String(W[W.length-1].week||'')):'')+'</span></summary>'+weeklyCard()+'</details>'+
     '<details data-k="allacc" class="fold"><summary>📋 가짜 돈 계좌 전부 보기 <span class="meta">— '+countLine()+'</span></summary>'+rankList(main,agg,sleeveHead)+'</details>'+
     (MS&&MS.enabled?'<details data-k="mkt" class="fold"><summary>🌡️ 코인 시장 신호 <span class="meta">— 지금: '+esc(mkPlain(mkState(MS.guard)[0]))+'</span></summary>'+marketBar()+'</details>':'')}

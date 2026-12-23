@@ -48,9 +48,11 @@ export async function importResearch(env, body) {
     stmts.push(env.DB.prepare('INSERT INTO events (t, kind, strategy_id, message, notified) VALUES (?,?,?,?,0)').bind(Math.floor(Date.now() / 1000), 'stage', v.id, `🧪 자동 연구가 새 변형 ${v.id} 을(를) 찾아 모의 검증 파이프라인에 등록 (시도 ${v.trials}번 보정 후 통과)`));
   }
   if (addedVariants) stmts.push(kvSetStmt(env.DB, 'variants', variants.slice(-MAX_ACTIVE_VARIANTS)));
+  let tried = null; // 이번 주에 새로 시험한 조합 수(지난 누적과의 차이, 화면 '어떻게 배우나')
   if (body?.trials && typeof body.trials === 'object') {
     const t = { ...(kv['research:trials'] || {}) };
     for (const [f, n] of Object.entries(body.trials)) t[f] = Math.max(t[f] || 0, n | 0); // trial counts only ever grow
+    if (kv['research:trials']) tried = Object.entries(t).reduce((a, [f, n]) => a + n - (kv['research:trials'][f] || 0), 0);
     stmts.push(kvSetStmt(env.DB, 'research:trials', t));
   }
   // 레버리지 배수 비교(모의 전용 선물 시뮬레이션) 표: 숫자·짧은 문자열만, 최대 40줄
@@ -66,6 +68,6 @@ export async function importResearch(env, body) {
     stmts.push(backtestStmt(env.DB, r.strategy_id, r.kind, String(r.source || 'research'), r.summary, r.curve || null)); bt++;
   }
   if (stmts.length) await env.DB.batch(stmts);
-  return { ok: true, backtests: bt, variants: addedVariants, candidates: addedCandidates };
+  return { ok: true, backtests: bt, variants: addedVariants, candidates: addedCandidates, tried };
 }
 

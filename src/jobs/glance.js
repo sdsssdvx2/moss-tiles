@@ -117,7 +117,14 @@ export function labChanges({ books, fills = [], fillsCap = 60, decision = null, 
   const out = [];
   const byRun = Object.fromEntries(books.map((b) => [`${b.id}:paper`, b]));
   const fam = books.filter((b) => b.family && b.state?.lastT);
-  if (fam.length) {
+  const linked = books.some((b) => b.family && b.linked);
+  if (linked) {
+    // 2026-12-23 #F-030: 연구실 전략을 따르는 계좌는 사람마다 따로 적는다(합계 한 숫자로 묶지 않음). 금액·산 것은 바로 위 '가족 계좌' 칸에 있다.
+    const seen = fam.filter((b) => arrivedToday(b.state.lastT, '1d', now));
+    const d = (b) => Math.round(b.state.equity - (b.state.dayStartEquity ?? b.state.equity));
+    if (seen.length) out.push(`가족 계좌 하루 변화: ${seen.map((b) => `${b.label} ${d(b) ? `${won(d(b))} ${d(b) > 0 ? '늘었어요' : '줄었어요'}` : '그대로'}`).join(' · ')} (${barDay(Math.max(...seen.map((b) => b.state.lastT)))} 장까지)`);
+    else out.push(fam.length ? `가족 계좌: 오늘 새로 들어온 국내 시세가 없어요 (${barDay(Math.max(...fam.map((b) => b.state.lastT)))} 장까지)` : '가족 계좌: 새로 시작해서 첫 거래일을 기다려요');
+  } else if (fam.length) {
     const last = Math.max(...fam.map((b) => b.state.lastT));
     const total = fam.reduce((a, b) => a + b.state.equity, 0);
     const diff = Math.round(fam.filter((b) => b.state.lastT === last).reduce((a, b) => a + b.state.equity - (b.state.dayStartEquity ?? b.state.equity), 0));
