@@ -1,0 +1,138 @@
+{
+  "note": "backtest/results/import.json (weekly 2026-12-19, fbcfb14)에서 그대로 옮긴 보존 구간 숫자. --final 이 모델을 열기 전에 자료가 같은지 확인하는 데만 쓴다.",
+  "generatedAt": 1797721213,
+  "strategies": {
+    "etf_trend_v1": {
+      "range": "2015-09-03 ~ 2026-12-18",
+      "holdoutFrom": "2024-01-09",
+      "trials": 53,
+      "dsr": 0.479,
+      "labTrials": 252,
+      "dsrLab": 0.284,
+      "holdout": {
+        "bars": 718,
+        "days": 1075,
+        "from": 1704758400,
+        "to": 1797552000,
+        "totalReturn": 0.4323,
+        "cagr": 0.1298,
+        "mdd": 0.1389,
+        "sharpe": 1.3285,
+        "winRate": 0.8214,
+        "trades": 52,
+        "sells": 28,
+        "fees": 229191,
+        "bench": {
+          "totalReturn": 1.441,
+          "cagr": 0.3542,
+          "mdd": 0.504,
+          "sharpe": 0.9679
+        },
+        "excess": -1.0087,
+        "exposure": 0.5736,
+        "riskMatched": {
+          "weight": 0.4567,
+          "totalReturn": 0.4826,
+          "cagr": 0.1432,
+          "mdd": 0.1647,
+          "sharpe": 1.3357,
+          "cash": "bond",
+          "n": 2
+        }
+      },
+      "holdout2x": {
+        "totalReturn": 0.4264,
+        "mdd": 0.1403,
+        "sharpe": 1.3113
+      }
+    },
+    "krx_bh_v1": {
+      "range": "2014-10-02 ~ 2026-12-18",
+      "holdoutFrom": "2024-01-09",
+      "trials": 1,
+      "dsr": 0.948,
+      "labTrials": 252,
+      "dsrLab": 0.111,
+      "holdout": {
+        "bars": 718,
+        "days": 1075,
+        "from": 1704758400,
+        "to": 1797552000,
+        "totalReturn": 1.4092,
+        "cagr": 0.3482,
+        "mdd": 0.502,
+        "sharpe": 0.961,
+        "winRate": 0,
+        "trades": 1,
+        "sells": 0,
+        "fees": 1473,
+        "bench": {
+          "totalReturn": 1.441,
+          "cagr": 0.3542,
+          "mdd": 0.504,
+          "sharpe": 0.9679
+        },
+        "excess": -0.0318,
+        "exposure": 0.986,
+        "riskMatched": {
+          "weight": 0.986,
+          "totalReturn": 1.4214,
+          "cagr": 0.3505,
+          "mdd": 0.4983,
+          "sharpe": 0.9697,
+          "cash": "bond",
+          "n": 1
+        }
+      },
+      "holdout2x": {
+        "totalReturn": 1.4087,
+        "mdd": 0.502,
+        "sharpe": 0.9606
+      }
+    },
+    "etf_voltarget_v1": {
+      "range": "2015-01-13 ~ 2026-12-18",
+      "holdoutFrom": "2024-01-09",
+      "trials": 1,
+      "dsr": 0.991,
+      "labTrials": 252,
+      "dsrLab": 0.358,
+      "holdout": {
+        "bars": 718,
+        "days": 1075,
+        "from": 1704758400,
+        "to": 1797552000,
+        "totalReturn": 0.3805,
+        "cagr": 0.1158,
+        "mdd": 0.0931,
+        "sharpe": 1.4572,
+        "winRate": 1,
+        "trades": 40,
+        "sells": 20,
+        "fees": 115964,
+        "bench": {
+          "totalReturn": 1.441,
+          "cagr": 0.3542,
+          "mdd": 0.504,
+          "sharpe": 0.9679
+        },
+        "excess": -1.0605,
+        "exposure": 0.6031,
+        "riskMatched": {
+          "weight": 0.4443,
+          "totalReturn": 0.4708,
+          "cagr": 0.1401,
+          "mdd": 0.1602,
+          "sharpe": 1.3436,
+          "cash": "bond",
+          "n": 2
+        }
+      },
+      "holdout2x": {
+        "totalReturn": 0.3784,
+        "mdd": 0.0934,
+        "sharpe": 1.4499
+      }
+    }
+  }
+}
