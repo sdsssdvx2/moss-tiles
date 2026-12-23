@@ -7,5 +7,6 @@
 - 알림: 텔레그램 봇(하루 한 줄 08:40 · 월요일 결론 · 고장/보안만). 봇에 `오늘`·`조용히`·`자세히`·`도움말`.
 - 멈춤 감시: `/health`(서버 아침 건강 보고가 읽음) + Worker 자기 점검(6시간마다 텔레그램).
 - 구조·명령·되돌리기·건드리면 안 되는 것: [`AGENTS.md`](AGENTS.md).
+- 계정을 잃었을 때 혼자 다시 세우기: [`RESTORE.md`](RESTORE.md).
 
 Paper only — no broker or exchange order code.
