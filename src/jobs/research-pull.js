@@ -29,6 +29,6 @@ export async function researchPullTask(env, kv, now, { fetcher = fetch } = {}) {
   if (gen <= (kv['research:importedGen'] || 0)) { await done(); return true; }
   const r = await importResearch(env, body);
   kv['research:importedGen'] = gen;
-  await done({ 'research:importedGen': gen, 'research:lastImport': { at: now, gen, backtests: r.backtests, variants: r.variants }, 'research:lastError': null });
+  await done({ 'research:importedGen': gen, 'research:lastImport': { at: now, gen, backtests: r.backtests, variants: r.variants, tried: r.tried ?? null }, 'research:lastError': null });
   return true;
 }

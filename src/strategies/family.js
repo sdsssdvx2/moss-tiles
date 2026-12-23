@@ -13,6 +13,7 @@ import { createState } from '../core/engine.js';
 import { symName } from '../config.js';
 import { loadMembers } from '../core/members.js';
 import { PRINCIPLES } from '../core/principles.js';
+import { makeFollowBook } from './family-follow.js';
 
 const SYMS = ['379800', '278530'];
 
@@ -59,6 +60,9 @@ export function familySignalDetail(closes) {
   ];
   return { sig, score, reason, checks };
 }
+
+/** 지금의 가족 계좌인가. 옛 PC 봇 규칙(legacy)은 id가 family_로 시작해도 연구용이다. */
+export const isFamilyBook = (s) => !!s && !s.legacyFamily && !!(s.memberKey || /^family_/.test(s.id));
 
 export function makeFamily({ id, who, cash, maxTotal, maxAsset, drawdown }) {
   return {
@@ -107,14 +111,28 @@ export const FAMILY_STRATEGIES = [familySelfV1, familyMotherV1];
  *   - 처음 두 장부(family_self_v1·family_mother_v1)는 위의 고정 정의 그대로(이미 쌓인 기록과 재생이 같아야 하므로).
  *   - 새로 생긴 장부(추가된 구성원, 금액·성향을 바꾼 뒤의 새 버전)는 같은 규칙에 금액·한도만 다른 장부로 만든다.
  *   - 종료된 장부는 closed 표시(더 진행하지 않음, 기록 유지). 이름을 바꾸면 표시 이름만 바뀐다.
+ *   - 2026-12-23 #F-031: rule 'follow' 장부는 연구실 전략을 따른다(family-follow.js). legacy 장부는 '옛 PC 봇 규칙'으로
+ *     연구용 목록에서 계속 돈다 — 규칙·기록은 그대로이고, 가족 계좌로 세지 않게 표시만 바꾼다.
+ * @param labById 연구실 전략 { id: 전략 } (따르는 장부가 부를 전략, 가족 장부 제외)
  */
-export function memberStrategies(state) {
+export function memberStrategies(state, follow = null, labById = {}) {
   const base = Object.fromEntries(FAMILY_STRATEGIES.map((s) => [s.id, s]));
   const st = loadMembers(state);
   const out = [];
   for (const m of st.members) for (const b of m.books) {
     const prof = PRINCIPLES.memberProfiles[b.profile] || PRINCIPLES.memberProfiles.careful;
+    const man = `${Math.round(b.budgetKrw / 10000).toLocaleString('ko-KR')}만 원`;
+    if (b.rule === 'follow') {
+      const f = makeFollowBook({ id: b.id, who: m.label, cash: b.budgetKrw, prof }, Array.isArray(follow?.segs) ? follow.segs : [], labById);
+      out.push({ ...f, family: `family_${m.key}`, version: b.rev, memberKey: m.key, memberBook: true, closed: b.to != null, closedAt: b.to ?? null, name: `${f.name}${b.to != null ? ' · 종료' : ''}` });
+      continue;
+    }
     const s = base[b.id] || makeFamily({ id: b.id, who: m.label, cash: b.budgetKrw, maxTotal: prof.maxTotal, maxAsset: prof.maxAsset, drawdown: prof.drawdown });
+    if (b.legacy) {
+      out.push({ ...s, family: `family_${m.key}_pcbot`, version: b.rev, profile: null, legacyFamily: true, legacyOf: m.key, closed: false,
+        name: `옛 PC 봇 규칙 (${m.label} ${man})`, description: `${s.description} 2026년 12월에 가족 계좌가 연구실 전략을 따르게 되면서, 비교하려고 남겨 둔 옛 규칙 장부예요(가족 계좌 합계에 안 들어감).` });
+      continue;
+    }
     out.push({ ...s, family: `family_${m.key}`, version: b.rev, profile: m.label, memberKey: m.key, memberBook: true, closed: b.to != null, closedAt: b.to ?? null,
       name: `가족 장부(${m.label}): ${Math.round(b.budgetKrw / 10000).toLocaleString('ko-KR')}만 원 ETF 추세${b.to != null ? ' · 종료' : ''}` });
   }

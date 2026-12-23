@@ -129,7 +129,7 @@ export function evaluateStage({ strategy, bt, paper, kill, gates = GATE_DEFAULTS
   else if (kill?.kill) { stage = 'halted'; summary = `자동 중단 규칙 발동: ${kill.reason} → 모의로 복귀`; }
   else if (!bt && strategy.noBacktest) {
     // 과거 자료로 검증할 수 없는 장부(예: AI 단독 — 과거 시점의 AI 판단이 없음): 모의 기록으로만 비교, 운영 점검 대상 아님
-    stage = 'paper'; summary = '과거 검증 불가(과거 시점의 AI 판단 기록이 없음) → 처음 보는 자료의 모의 기록으로만 비교하는 연구용 장부';
+    stage = 'paper'; summary = strategy.noBacktestNote || '과거 검증 불가(과거 시점의 AI 판단 기록이 없음) → 처음 보는 자료의 모의 기록으로만 비교하는 연구용 장부';
   }
   else if (!bt) { stage = 'backtest'; summary = '과거 데이터로 먼저 검증하는 중'; }
   else if (checks.filter((c) => c.group === '백테스트').some((c) => !c.ok)) { stage = 'bt_failed'; summary = '과거 검증 기준 미달. 모의 기록은 계속 쌓되 실거래 후보가 될 수 없음'; }

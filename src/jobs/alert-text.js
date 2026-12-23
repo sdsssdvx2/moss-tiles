@@ -2,6 +2,7 @@
 // 바꾼 알림 끝에는 '이 알림으로 할 일' 한 줄. 모르는 글은 손대지 않고 그대로 보낸다(뜻을 지어내지 않게).
 import { selfTodos, easySelfText } from './glance.js';
 import { sourceName } from '../ui/words.js';
+import { isFamilyBook } from '../strategies/family.js';
 
 const NONE = '✅ 이 알림으로 할 일: 없어요';
 const none = (why) => (why ? `${NONE} — ${why}` : NONE);
@@ -9,7 +10,7 @@ const LOOK = '🔎 이 알림으로 할 일: ';
 const FIX = '🔧 이 알림으로 할 일: ';
 
 /** 손실 한도로 쉬는 계좌 이름. 가족이면 '가족 계좌(본인)'. */
-const accountName = (s) => (!s ? '모의 계좌 하나' : s.memberKey || /^family_/.test(s.id) ? `가족 계좌(${s.profile || '가족'})` : `연구용 계좌 '${String(s.name).replace(/\s*\(.*\)$/, '')}'`);
+const accountName = (s) => (!s ? '모의 계좌 하나' : isFamilyBook(s) ? `가족 계좌(${s.profile || '가족'})` : `연구용 계좌 '${String(s.name).replace(/\s*\(.*\)$/, '')}'`);
 
 /** 알림 하나 → [쉬운 글, 할 일 줄]. 바꿀 줄 모르는 글이면 null. strategy = 그 알림의 전략(없으면 null). */
 function rewrite(e, strategy) {

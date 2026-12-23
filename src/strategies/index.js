@@ -71,10 +71,14 @@ export function variantStrategies(variants = []) {
 const FAMILY_IDS = new Set(FAMILY_STRATEGIES.map((s) => s.id));
 /** 고정 전략 + 자동 연구 변형 + 가족 구성원 장부(화면에서 바꾼 설정 반영, 종료된 장부는 closed) + 공개·통과한 사전 등록 후보. */
 export function allStrategies(kv) {
-  const fam = memberStrategies(kv?.['family:members']);
+  const auto = [...variantStrategies(kv?.variants), ...candidateStrategies(kv?.['candidates:released'], new Set(Object.keys(byId)))];
+  // 따르던 변형이 최근 8개 목록에서 밀려나도 지난 봉을 같은 규칙으로 다시 돌릴 수 있게, 기록에 적힌 정의로 되살린다
+  const kept = (kv?.['family:follow']?.segs || []).filter((x) => x.def).flatMap((x) => variantStrategies([x.def]));
+  const lab = Object.fromEntries([...STRATEGIES.filter((s) => !FAMILY_IDS.has(s.id)), ...kept, ...auto].map((s) => [s.id, s]));
+  const fam = memberStrategies(kv?.['family:members'], kv?.['family:follow'], lab);
   const famById = Object.fromEntries(fam.map((s) => [s.id, s]));
   const fixed = STRATEGIES.map((s) => (FAMILY_IDS.has(s.id) ? famById[s.id] : s));
-  return [...fixed, ...fam.filter((s) => !FAMILY_IDS.has(s.id)), ...variantStrategies(kv?.variants), ...candidateStrategies(kv?.['candidates:released'], new Set(Object.keys(byId)))];
+  return [...fixed, ...fam.filter((s) => !FAMILY_IDS.has(s.id)), ...auto];
 }
 /** 진행 중인 장부만(종료된 가족 장부 제외). 모의 진행·백테스트 작업용. */
 export const activeStrategies = (kv) => allStrategies(kv).filter((s) => !s.closed);
