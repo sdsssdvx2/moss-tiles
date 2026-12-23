@@ -8,6 +8,7 @@ import { pickNews } from '../src/jobs/ai.js';
 import { realProgress } from '../src/jobs/real-progress.js';
 import { familyRow } from '../src/jobs/family-view.js';
 import { dashboardHtml } from '../src/ui/dashboard.js';
+import { dayT, isKrxBusinessDay, nextKrxBusinessDay } from '../src/core/calendar.js';
 import { makeD1 } from './helpers.mjs';
 
 const HOUR = 3600, kst = (s) => Date.parse(`${s}+09:00`) / 1000;
@@ -95,4 +96,10 @@ test('화면: 금액은 이름 바로 옆, 같은 까닭은 한 번만, 뉴스 �
   assert.equal(h.split("과거 검증을 통과한").length - 1, 1);
   assert.match(h, /사실상 1종목/);
   assert.match(vm.runInContext('newsLine()[0]', ctx), /^뉴스 제목: 12-24 10:00에 받음 · 지금은 1시간마다/);
+});
+
+test('휴장일: 2027년 노동절·제헌절 대체공휴일은 쉬는 날', () => {
+  assert.equal(nextKrxBusinessDay(dayT('20270430')), dayT('20270504'));
+  assert.equal(nextKrxBusinessDay(dayT('20270716')), dayT('20270720'));
+  assert.equal(isKrxBusinessDay(dayT('20260717')), false);
 });
