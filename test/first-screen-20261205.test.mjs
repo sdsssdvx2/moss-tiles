@@ -12,7 +12,8 @@ test('#F-023: the top-return box says what the number is (fake money, days, trad
 });
 
 test('#F-021: status lines, real-money and old-PC-bot answers come before the conclusion card', () => {
-  const m = js.match(/return statusCard\(\)\+realMoneyCard\(\)\+oldBotCard\(\)\+conclusionCard\(\)\+hero\(\)/);
+  // 2026-12-24: 물음들을 한 칸에 모음(접힌 줄). 두 물음의 답이 결론보다 앞이라는 약속은 그대로.
+  const m = js.match(/realMoneyCard\(\)\+oldBotCard\(\)\+statusCard\(\)[^;]*conclusionCard\(\)[^;]*hero\(\)/);
   assert.ok(m, 'first-screen order');
   for (const w of ['그대로인 까닭', '실제 돈은 어디서 켜나요?', '예전 주식봇(PC 화면)은요?', 'PC에 꺼 둔 채 보관', '낱말 풀이']) assert.ok(js.includes(w), w);
 });

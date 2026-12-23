@@ -126,7 +126,7 @@ test('screen: from a real overview() payload the three boxes come first, in orde
   ctx.raw = d;
   const h = vm.runInContext('DATA=plainData(raw);viewRank()', ctx);
   assert.ok(h.startsWith('<section class="card glance" id="glance" data-level="ok"'));
-  const at = ['지금 상태</div>', '잘 돌아가고 있어요', '실제 돈은 들어가 있지 않아요', '오늘 바뀐 것</div>', '사고판 것은 없어요', '할 일</div>', '없어요</div>', '실제 돈은 어디서 켜나요?'].map((w) => h.indexOf(w));
+  const at = ['지금 상태</div>', '잘 돌아가고 있어요', '실제 돈은 들어가 있지 않아요', '할 일</div>', '없어요</div>', '오늘 바뀐 것</div>', '사고판 것은 없어요', '실제 돈은 어디서 켜나요?'].map((w) => h.indexOf(w));
   assert.ok(at.every((x) => x >= 0), at.join());
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   await kvSetStmt(env.DB, 'tick:last', { t: NOW - 5 * HOUR }).run();
