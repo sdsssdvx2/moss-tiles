@@ -25,7 +25,7 @@ export const etfVolTargetV1 = {
   params: { target: 0.08, volN: 60 }, grid: null,
   get lookback() { return 70; },
   risk: ETF_RISK,
-  description: '추세는 보지 않고, 최근 60거래일 흔들림(변동성)만 본다. 두 지수 ETF(KODEX 200TR·미국S&P500TR)를 각각 목표 변동성 연 8%의 절반씩 맞춰 들고(흔들릴수록 적게), 남는 돈은 단기채권 ETF. 매월 첫 거래일에만 조정.',
+  description: '추세는 보지 않고, 최근 60거래일 흔들림(변동성)만 본다. 두 지수 ETF(KODEX 200TR·미국S&P500)를 각각 목표 변동성 연 8%의 절반씩 맞춰 들고(흔들릴수록 적게), 남는 돈은 단기채권 ETF. 매월 첫 거래일에만 조정.',
   decide(ctx) {
     if (!newMonth(ctx) && ctx.barIndex > 0) return null;
     const p = ctx.params;

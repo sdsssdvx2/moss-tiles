@@ -6,6 +6,7 @@ import { lifecycleTask } from './lifecycle.js';
 import { allocateTask } from './allocate.js';
 import { notifyPending } from './notify.js';
 import { feedsTask } from './feeds.js';
+import { distTask } from './dist.js';
 import { aiTask, aiDiscTask, aiNlTask } from './ai.js';
 import { marketSignalsTask } from './market-signals.js';
 import { researchPullTask } from './research-pull.js';
@@ -55,6 +56,7 @@ export async function tick(env, now = Math.floor(Date.now() / 1000), { fetcher =
       ['krxBackfill', () => krxBackfillTask(env, kv, now, { fetcher })],
       ['krxNavBackfill', () => krxNavBackfillTask(env, kv, now, { fetcher })],
       ['krxNavDataGoKr', () => krxNavDataGoKrTask(env, kv, now, { fetcher })], // #F-026: KRX 공식이 끝난 뒤 NAV
+      ['dist', () => distTask(env, kv, now, { fetcher })], // ETF 분배금(#F-035)
       ['cryptoBackfill1d', () => cryptoBackfillTask(env, kv, now, '1d', { fetcher })],
       ['cryptoBackfill1h', () => cryptoBackfillTask(env, kv, now, '1h', { fetcher })],
       ['prune', () => pruneHourlyTask(env, kv, now)],

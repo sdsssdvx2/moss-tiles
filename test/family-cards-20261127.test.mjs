@@ -159,7 +159,7 @@ test('family recent orders are read per book (not pushed out by the shared 60-ro
   const o = await overview({ DB }, NOW);
   assert.equal(o.familyToday.recent.family_self_v1.length, 2);
   assert.equal(o.familyToday.recent.family_self_v1[0].sym, '379800'); // 최근 것 먼저
-  assert.equal(o.familyToday.recent.family_self_v1[0].name, 'KODEX 미국S&P500TR');
+  assert.equal(o.familyToday.recent.family_self_v1[0].name, 'KODEX 미국S&P500');
   assert.deepEqual(o.familyToday.recent.family_mother_v1, []);
 
   const ctx = vmCtx();

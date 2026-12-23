@@ -19,7 +19,7 @@ export function familyRow(book, state, follow) {
   const seg = book.follows !== undefined ? currentSeg(follow) : null;
   const linked = book.follows !== undefined;
   const cash0 = state?.initialCash ?? book.initialCash;
-  const row = { id: book.id, label: book.profile, budget: cash0, budgetText: man(cash0), linked, equity: null, diff: 0, held: [], bought: '', why: '', next: '',
+  const row = { id: book.id, label: book.profile, budget: cash0, budgetText: man(cash0), linked, equity: null, diff: 0, held: [], bought: '', why: '', next: '', note: '',
     follow: linked ? { id: seg?.id || null, name: seg?.id ? plainStrategy(seg.name) : null, plain: FOLLOW_PLAIN[seg?.id] || null, since: seg?.at ?? null, sinceText: seg ? kday(seg.at) : null, why: seg?.why || null } : null };
   const followWhy = !linked ? '' : seg?.id ? `연구실에서 과거 검증을 통과한 '${row.follow.name}'을 따라요` : '과거 검증을 통과한 전략이 없어 현금으로 기다려요';
   if (!state || state.lastT == null) return { ...row, equity: cash0, bought: '아직 산 것 없음', why: followWhy, next: '방금 새로 시작했어요. 다음 거래일 장이 끝나면 처음 고르고, 그다음 거래일 아침 값으로 사요' };
@@ -29,11 +29,15 @@ export function familyRow(book, state, follow) {
   const pend = Array.isArray(state.pending) ? state.pending : [];
   row.bought = row.held.length ? row.held.map((h) => `${h.name} ${h.qty}주(${won(h.value)})`).join(' · ') : state.fills ? '지금 들고 있는 것 없음' : '아직 산 것 없음';
   if (pend.length) row.next = `다음 거래일 아침에 ${pend.map((o) => `${symName(o.sym)} ${o.qty}주 ${o.side === 'BUY' ? '사요' : '팔아요'}`).join(', ')}`;
+  if (state.dist?.net > 0) row.note = `받은 분배금 ${won(state.dist.net)}(세금 뺀 값)`;
   if (state.halted) { row.why = `정해 둔 손실 한도에 닿아 모두 팔고 쉬는 중이에요`; if (!pend.length) row.next = '20거래일 쉰 뒤 저절로 다시 시작해요'; return row; }
   row.why = followWhy;
+  // 전략이 사라고 했는데 1주 값이 그 몫보다 비싸 못 산 것: 숫자로 말한다
+  const tooBig = linked && seg?.id ? Object.entries(state.lastTargets?.targets || {}).filter(([sym, w]) => w > 0 && !state.pos?.[sym] && !pend.some((o) => o.sym === sym) && state.lastPx?.[sym] > w * state.equity) : [];
+  const got = new Set([...row.held.map((h) => h.sym), ...pend.filter((o) => o.side === 'BUY').map((o) => o.sym)]).size;
+  if (tooBig.length && got) row.note = [`금액이 작아 사실상 ${got}종목이에요: ${tooBig.map(([sym, w]) => `${symName(sym)} 1주 ${won(state.lastPx[sym])}인데 이 계좌 몫은 ${won(w * state.equity)}`).join(', ')}`, row.note].filter(Boolean).join(' · ');
   if (linked && seg?.id && !row.held.length && !pend.length) {
-    // 전략이 사라고 했는데 1주 값이 그 몫보다 비싸 못 산 경우: 숫자로 말한다
-    const miss = Object.entries(state.lastTargets?.targets || {}).filter(([sym, w]) => w > 0 && state.lastPx?.[sym] > w * state.equity)
+    const miss = tooBig
       .map(([sym, w]) => `${symName(sym)} 1주 ${won(state.lastPx[sym])} > 쓸 수 있는 돈 ${won(w * state.equity)}`);
     row.why = miss.length ? `1주 값이 이 계좌 몫보다 비싸 못 샀어요: ${miss.join(', ')}` : `${followWhy}. 아직 사라는 신호가 없었어요`;
   }

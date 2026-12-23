@@ -14,7 +14,7 @@ export const etfTrendV1 = {
   params: { sma: 200, band: 0.01, volTarget: 0.10, volN: 20 }, grid: null,
   get lookback() { return 230; },
   risk: ETF_RISK,
-  description: 'KODEX 200TR·미국S&P500TR 가격이 200일 평균보다 1% 넘게 위면 보유, 1% 넘게 아래면 팔고 단기채권 ETF로 피신. 흔들릴수록 적게 산다(목표 변동성 연 10%). 판단은 주 1회(그 주 마지막 거래일).',
+  description: 'KODEX 200TR·미국S&P500 가격이 200일 평균보다 1% 넘게 위면 보유, 1% 넘게 아래면 팔고 단기채권 ETF로 피신. 흔들릴수록 적게 산다(목표 변동성 연 10%). 판단은 주 1회(그 주 마지막 거래일).',
   decide(ctx) {
     const p = ctx.params;
     if (!isLastKrxDayOfWeek(ctx.t) && ctx.barIndex > 0) return null;

@@ -65,6 +65,7 @@ export async function advanceRun(env, kv, strategy, run, toT, maxBars, { windowF
   // 모의 장부: 2026-11-18 묶음(ETF 매매차익 세금)은 RULES_20261118_FROM 봉부터, 끝자리 계산 고침은 RULES_20270104_FROM 봉부터 (이전 저장 체결은 옛 규칙으로 1:1 재생)
   const costs = run.mode === 'paper' ? { ...mergeCosts(strategy.market), gainTaxFrom: RULES_20261118_FROM, exactFrom: RULES_20270104_FROM } : undefined;
   const opts = buildOpts(strategy, { universe, meta: strategy.market === 'krx' ? krxMeta : {}, signals, guard, costs });
+  if (run.mode === 'paper' && strategy.market === 'krx') opts.dist = kv['krx:dist']?.items || []; // 분배금: 모의 장부만(과거 시세에는 이미 들어 있음)
   const syms = [...new Set([...universe, ...Object.keys(run.state.kind === 'futures' ? {} : run.state.pos || {}), strategy.benchSym].filter(Boolean))];
   const series = await loadSeries(env.DB, strategy.market, strategy.timeframe, syms, from - span(strategy), Math.min(toT, Math.max(from, windowFrom ?? from) + (maxBars + 3) * barSec(strategy.timeframe) * (strategy.market === 'krx' ? 3 : 1.2)));
   const feed = new Feed(series);
