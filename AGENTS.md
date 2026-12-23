@@ -26,9 +26,9 @@ npm run research                   # node backtest/run.mjs --research --export b
 ```
 
 - `npm run research`는 업비트·네이버 공개 시세를 네트워크로 받고 `backtest/trials.json`, `backtest/candidates.json` 등 커밋되는 파일을 고친다(`backtest/run.mjs`, `weekly.yml`의 커밋 대상). `--fixtures`를 붙이면 테스트용 가짜 데이터로 돌고 그 파일들은 쓰지 않는다(`backtest/run.mjs` 95·133·349·516행 부근).
-- 로컬 `wrangler dev` 명령은 scripts에 없다. 확인 못 함.
+- 로컬 `wrangler dev` 명령은 scripts에 없다. 띄우는 명령, 저장소에 없는 것, 새 계정에 다시 세우는 순서는 [`RESTORE.md`](RESTORE.md)에 있다(2026-12-24 로컬에서 띄워 봄).
 - Node 20 이상(`package.json` engines), 워크플로는 Node 26.
-- 이번 작성 때 테스트는 실행하지 않았다.
+- 2026-12-24 `eeb953f`, 리눅스 Node 22: `npm install` 뒤 `npm test` 349개 통과.
 
 ## 4. 건드리면 안 되는 것
 
@@ -82,6 +82,8 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 | `DART_API_KEY` | 공시(`src/data/feeds.js`) |
 | `EXPORT_TOKEN`, `IMPORT_TOKEN`, `INGEST_TOKEN` | 기계용 API `/api/signals`, `/api/import`·`/api/research-state`, `/api/ingest`(`src/worker.js`) |
 | `AI_ENDPOINT`, `AI_API_KEY` | 외부 OpenAI 호환 AI(`src/jobs/ai.js`, `src/jobs/ask.js`) |
+| `FAMILY_FOLLOW` | `off`면 가족 계좌가 따를 전략을 저절로 정하지 않음(`src/jobs/lifecycle.js`) |
+| `KRX_OPENAPI_END` | KRX 공식 API가 끝나는 날을 바꿀 때(없으면 코드의 날짜, `src/jobs/collect.js`) |
 | `FEEDS_ENABLED`, `ALLOC_JSON`, `GATES_JSON`, `KRX_NAV_BACKFILL_YEARS`, `PAPER_STEPS_PER_TICK`, `OVERVIEW_CACHE_IN_TICK`, `D1_READ_SOFT`, `D1_READ_HARD` | 동작 조절(`src/jobs/*.js`, `src/worker.js`) |
 
 로컬 백테스트: `IMPORT_TOKEN`(`--push`), `MOSS_SYNTHETIC`, `LLM_ENDPOINT`, `LLM_API_KEY`, `LLM_MODEL` (`backtest/run.mjs`, `backtest/llm-ideas.mjs`).
