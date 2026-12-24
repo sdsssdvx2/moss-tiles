@@ -229,7 +229,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   // 2026-12-25 #F-046 레드팀 ②: 주식 쪽만 실패하면 ETF 셈에 안 잡혀 끝없이 조용했다(그동안 주식 봉은 네이버 값). 같은 기준으로 따로 센다.
   const stockOff = (why) => {
     kv['krx:stock:off'] = now + KRX_OFF_FOR; extraStmts.push(kvSetStmt(env.DB, 'krx:stock:off', kv['krx:stock:off']));
-    if (kv['krx:stock:notice']) return;
+    if (kv['krx:stock:notice'] || kv['krx:offNotice']) return; // 공식 길 전체가 끊긴 알림이 이미 나갔으면 주식만 바뀌었다는 말은 틀림
     kv['krx:stock:notice'] = now;
     extraStmts.push(kvSetStmt(env.DB, 'krx:stock:notice', now), eventStmt(env.DB, { t: now, kind: 'self_check', message: `📡 개별 주식 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${env.DATA_GO_KR_KEY ? '공공데이터포털(하루 늦음)' : '네이버 공개 차트'}에서 받아요. ETF는 그대로예요. 따로 하실 일은 없어요.` }));
   };
@@ -350,6 +350,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       const skip = late(c) && (src === 'naver' || now > portalAt(c, 18));
       if (stk(c) && last > (cur[c] || 0) && last < target) cur[c] = last; // 공식 종가는 하루 늦게 오므로 온 날까지만 나아감
       else if (stk(c) && last < target && skip) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
+      else if (!stk(c) && src === 'datagokr' && last < target && (last > (cur[c] || 0) || skip)) cur[c] = last > (cur[c] || 0) ? last : dueDay(c); // 포털 자료는 온 날까지만, 없으면 하루만 넘어감(며칠 만에 살아나도 오늘을 건너뛰지 않게)
       else if (last === target || skip) cur[c] = target;
       else { kv[failKey('krxfb', c)] = now + 30 * 60; extraStmts.push(kvSetStmt(env.DB, failKey('krxfb', c), kv[failKey('krxfb', c)])); }
     } catch (e) {

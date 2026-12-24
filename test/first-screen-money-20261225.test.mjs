@@ -113,3 +113,9 @@ test('견줌표: 수익률·최대 손실·거래 수로 정렬, 한 번도 안 
   const ids = (k) => vm.runInContext(`DATA=d;LSORT='${k}';labRows().map(s=>s.id).join()`, c);
   assert.deepEqual([ids('ret'), ids('mdd'), ids('fills')], ['a,b,쉼', 'b,a,쉼', 'b,a,쉼']);
 });
+test('레드팀 재검토: 포털이 며칠 만에 살아나 옛 날짜만 주면 거기까지만 나아간다(다음 거래일을 건너뛰지 않음)', async () => {
+  const env = await env0(dayT('2026-12-22')), D28 = dayT('2026-12-28'); // 포털에는 12-23까지만
+  const k = await run(env, kstAt(D28 + DAY, 7), net(() => new Response('', { status: 500 }), () => new Response('x', { status: 500 })), 12);
+  assert.ok(k['krx:cur']['379800'] >= D23 && k['krx:cur']['379800'] < D28, '온 날과 마감이 지난 날까지만');
+  assert.equal(k['ready:krx:1d'], dayT('2026-12-22'));
+});
