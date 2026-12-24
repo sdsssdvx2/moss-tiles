@@ -64,3 +64,16 @@ test('둘 다 막히면 코인로어, 안 된 출처의 까닭은 남기고 다�
   kv = await run(NOW + DAY, { coingecko: gecko, coinmetrics: () => metrics(TODAY) });
   assert.equal(kv['feed:part:crypto_global'].err, null);
 });
+
+test('뉴스·세계 지표도 일부 출처만 안 되면 받은 것은 쓰고 까닭을 남김', async () => {
+  const get = (id, m) => FEEDS.find((f) => f.id === id).fetch(web(m), {}, NOW);
+  const rss = () => new Response('<rss><channel><item><title>제목</title></item></channel></rss>');
+  const news = await get('news_kr', { yna: rss, hankyung: rss, blockmedia: rss, tokenpost: rss, 'news.google': () => no(503) });
+  assert.equal(news.length, 4);
+  assert.equal(news.partial, 'google:503,google:503,google:503');
+  const macro = await get('macro', { yahoo: () => no(429), frankfurter: () => Response.json({ date: '2026-12-23', rates: { KRW: 1336 } }) });
+  assert.deepEqual(macro.map((x) => x.payload.id), ['usdkrw']);
+  assert.match(macro.partial, /us10y:429/);
+  const all = await get('news_kr', { yna: rss, hankyung: rss, blockmedia: rss, tokenpost: rss, 'news.google': rss });
+  assert.equal(all.partial, undefined);
+});
