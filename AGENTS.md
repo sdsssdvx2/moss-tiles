@@ -36,6 +36,7 @@ npm run research                   # node backtest/run.mjs --research --export b
 - `main`의 `backtest/results/import.json` 변경 = 운영 Worker가 6시간 안에 가져감(`src/jobs/research-pull.js`).
 - `backtest/candidates.json`, `backtest/holdout.json`, `backtest/trials.json`은 사전 등록 후보 판정 장부다. weekly 잡이 판정 기록을 남기려고 실패해도 커밋하도록 돼 있다(`weekly.yml` 주석, `backtest/CANDIDATES-PREREG.md`). 손으로 고치거나 로컬 연구 결과를 커밋하면 판정 기록이 바뀐다.
 - 운영 데이터 삭제: `POST /api/admin/reset-sleeve`는 공격형 슬롯의 `runs`·`equity`·`fills`를 지운다("주인 결정만", `src/worker.js` 155행 부근). `POST /api/import`(`IMPORT_TOKEN`)·`POST /api/ingest`(`INGEST_TOKEN`)는 운영 D1에 연구 결과·데이터를 넣는다(`src/worker.js`). `node backtest/run.mjs --push <주소>`는 `IMPORT_TOKEN`으로 운영 Worker에 올린다(`backtest/run.mjs`).
+- 표나 칸을 더하는 마이그레이션은 `tools/ledger-tables.mjs`에도 적는다(담거나, 까닭과 함께 뺀다). 안 적으면 `test/ledger-export-20261224.test.mjs`가 실패해 배포가 멈춘다. `node tools/ledger.mjs restore … --remote --overwrite`는 운영 장부를 지우고 바꾸므로 사람이 정한다.
 - 텔레그램 발송: `POST /api/admin/test-telegram`, `/api/notify/test`, Cron 알림(`src/worker.js`, `src/jobs/notify.js`).
 - 과금 가능성: Workers AI는 무료 한도(하루 10k neurons) 안으로 계산돼 있다(`wrangler.jsonc` 주석). `AI_ENDPOINT`+`AI_API_KEY`+`AI_MODEL`을 넣으면 외부 OpenAI 호환 API를 쓰며 "paid later"라고 적혀 있다(`src/jobs/ai.js`, `src/jobs/ask.js`). `LLM_ENDPOINT`·`LLM_API_KEY`·`LLM_MODEL`을 넣으면 백테스트가 외부 LLM을 부른다(`backtest/llm-ideas.mjs`). 계정의 Cloudflare 요금제는 확인 못 함.
 - `wrangler.jsonc` 주석: 옛 Worker `family-invest-krx-paper-…`와 그 D1은 대체용으로 손대지 않고 둔다.

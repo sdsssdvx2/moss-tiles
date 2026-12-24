@@ -28,23 +28,28 @@ npx -y wrangler@4.152.0 dev --local --port 8787 --var OWNER_PASSWORD:<로컬용 
 
 | 무엇 | 지금 있는 곳 | 되살리는 길 |
 |---|---|---|
-| 가상 장부(체결·평가·단계), 가족 구성원 설정, 알림 설정 | D1 `family-invest-paper-v2-db` | D1 사본. 화면에는 내보내기 단추가 없습니다. 사본이 없으면 장부는 처음부터 다시 쌓입니다 |
-| 시세 | 같은 D1 | 사본이 없어도 됩니다. 크론이 조금씩 다시 모읍니다 |
+| 가상 장부(체결·평가·단계), 가족 구성원 설정, 알림 설정 | D1 `family-invest-paper-v2-db` | 장부 파일(아래 명령). 화면에는 내보내기 단추가 없습니다. 파일이 없으면 장부는 처음부터 다시 쌓입니다 |
+| 시세 | 같은 D1 | 장부 파일에 같이 들어 있습니다. 없어도 크론이 조금씩 다시 모읍니다 |
 | 주간 연구 결과와 판정 장부 | 이 저장소 `backtest/` | 저장소만 있으면 됩니다. Worker가 6시간마다 스스로 읽습니다 |
 | 비밀값 | Cloudflare Worker Secret, GitHub Actions Secret | 다시 볼 수 없습니다. 3절에서 새로 넣습니다 |
 
-**평소에 해 둘 것:** 한 달에 한 번 D1 전체를 받아 Cloudflare 밖의 **공개되지 않는 곳**에 둡니다. 가족 설정이 들어 있으니 이 저장소에는 올리지 않습니다.
+**평소에 해 둘 것:** 한 달에 한 번 장부를 파일로 받아 Cloudflare 밖의 **공개되지 않는 곳**에 둡니다. 가족 설정이 들어 있으니 이 저장소에는 올리지 않습니다(`ledger-backups/`와 `moss-ledger-*`는 git이 무시합니다). Node 22.13 이상이 필요하고, 처음 한 번은 `npx -y wrangler@4.152.0 login`을 합니다.
 
 ```
-npx -y wrangler@4.152.0 d1 export family-invest-paper-v2-db --remote --output <파일>
+node tools/ledger.mjs export --remote
+node tools/ledger.mjs check <파일>
 ```
 
-로컬 D1로는 내보낸 파일을 빈 D1에 넣고, 이어서 마이그레이션이 "No migrations to apply"로 끝나는 것까지 봤습니다 **[해 봄]**. 운영 D1로는 해 보지 않았습니다 **[글만]**.
+- `export`는 운영 D1을 읽기만 합니다. 내보내는 동안에는 봇이 D1을 못 쓰니, 10분 크론이 막 돈 뒤에 하는 것이 좋습니다.
+- `check`는 DB에 닿지 않습니다. 파일을 메모리 안의 빈 DB에 되살려 모든 값을 견주고, 모의 장부를 처음부터 다시 돌려 체결의 수량과 가격이 같은지 봅니다.
+- 로그인 기록, 텔레그램 웹훅 비밀, 로그인 알림, 화면용 임시 사본, 자료 출처별 성공·오류 횟수는 일부러 뺍니다. 목록과 까닭은 `tools/ledger-tables.mjs`에 있고 내보낼 때도 나옵니다.
+
+2026-12-24에 지어낸 5주치 장부로 로컬 D1에서 내보내기와 되살리기를 했습니다 **[해 봄]**. `--remote`는 흉내 낸 D1 서버로만 해 봤고 운영 D1로는 해 보지 않았습니다 **[글만]**.
 
 ## 3. 새 Cloudflare에 다시 세우기 [글만]
 
 1. `npx -y wrangler@4.152.0 login` 뒤 `npx -y wrangler@4.152.0 d1 create family-invest-paper-v2-db`로 D1을 만듭니다. 화면에 나온 번호는 `wrangler.jsonc`에 적지 **않습니다**. 거기 있는 `__D1_DATABASE_ID__`는 배포 때 자동으로 바뀝니다.
-2. 사본이 있으면 표를 만들기 전에 먼저 넣습니다: `npx -y wrangler@4.152.0 d1 execute family-invest-paper-v2-db --remote --file <파일>`.
+2. 장부 파일이 있으면 배포하기 전에 먼저 되살립니다: `node tools/ledger.mjs restore <파일> --remote`. 표까지 만들어 주고, 4번의 배포는 이미 만든 표를 건너뜁니다. 줄이 하나라도 있는 DB에는 넣지 않고 멈춥니다. 배포를 먼저 하면 크론이 줄을 만들어 비어 있지 않게 됩니다.
 3. GitHub 저장소의 Settings → Secrets and variables → Actions에 넣습니다.
 
    | 이름 | 어디에 | 무엇 |
@@ -65,7 +70,7 @@ npx -y wrangler@4.152.0 d1 export family-invest-paper-v2-db --remote --output <�
    | `DART_API_KEY` | 공시를 안 읽습니다 |
    | `EXPORT_TOKEN`, `IMPORT_TOKEN`, `INGEST_TOKEN` | 기계용 API만 꺼집니다 |
 
-6. 10분 뒤 `GET /health`를 봅니다. 처음에는 시세를 채우는 동안 경고가 나올 수 있습니다.
+6. 10분 뒤 `GET /health`를 봅니다. 처음에는 시세를 채우는 동안 경고가 나올 수 있습니다. 장부를 되살렸다면 다시 로그인하고, 봇에 "오늘", "조용히"라고 말하는 기능을 쓰던 경우 웹훅을 다시 걸어야 합니다(로그인한 채로 `POST /api/notify/hook`, 본문 `{"on":true}`).
 7. 저장소 이름이나 계정이 바뀌었다면 `wrangler.jsonc`의 `RESEARCH_URL`을 새 주소로 고칩니다.
 8. Actions에서 `weekly`가 켜져 있는지 봅니다. 저장소를 복제(포크)하면 예약 실행이 꺼진 채로 옵니다.
 
@@ -76,4 +81,4 @@ npx -y wrangler@4.152.0 d1 export family-invest-paper-v2-db --remote --output <�
 | 배포가 잘못됐을 때 | 문제 커밋을 `git revert`해 `main`에 올리면 다시 배포됩니다. 급하면 Cloudflare 대시보드 → Worker → Deployments → Rollback [글만] |
 | 배포만 실패하고 봇은 돌 때 | API 토큰 만료부터 봅니다. 새 토큰을 `CLOUDFLARE_API_TOKEN`에 넣고 `deploy`를 다시 돌립니다 |
 | 주간 연구가 멈췄을 때 | Actions → `weekly` → Run workflow |
-| 지난 7일 안으로 데이터 되돌리기 | `npx -y wrangler@4.152.0 d1 time-travel restore family-invest-paper-v2-db --timestamp <ISO 시각>`. 운영 전체를 덮는 마지막 수단입니다 [글만] |
+| 지난 7일 안으로 데이터 되돌리기 | **이 저장소 폴더 밖에서** `npx -y wrangler@4.152.0 d1 time-travel restore family-invest-paper-v2-db --timestamp <ISO 시각>`(폴더 안에서는 `wrangler.jsonc`의 `__D1_DATABASE_ID__`를 번호로 써서 실패합니다). 운영 전체를 덮는 마지막 수단입니다 [글만] |
