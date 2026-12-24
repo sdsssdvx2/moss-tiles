@@ -45,6 +45,7 @@ function plainHealth(code, checks, has) {
     return { level: stopped ? 'act' : 'watch', text: `10분마다 하던 일이 ${span(checks.tickAgeMin)}째 ${stopped ? '멈춰 있어요' : '늦어지고 있어요'}`, todo: '프로그램이 도는 서버(Cloudflare)가 왜 멈췄는지 봐야 해요' };
   }
   if (c.endsWith(':none') && /^(krx1d|crypto1d|crypto1h):/.test(c)) return { level: 'wait', text: `${c.startsWith('krx') ? '국내' : '코인'} 시세가 아직 한 번도 안 들어왔어요` };
+  if (c === 'krx1d:due') return { level: 'watch', text: '들어올 때가 된 국내 시세가 아직 안 왔어요' };
   if (c.startsWith('krx1d')) return has('krx1d') ? null : { level: 'watch', text: `국내 시세가 ${checks.krxLagDays}거래일 늦어요` };
   if (c.startsWith('crypto1d')) return has('crypto1d') ? null : { level: 'watch', text: `코인 하루 시세가 ${checks.crypto1dLagDays}일 늦어요` };
   if (c.startsWith('crypto1h')) return has('crypto1d') ? null : { level: checks.crypto1hLagHours >= 24 ? 'act' : 'watch', text: `코인 1시간 시세가 ${span(checks.crypto1hLagHours * 60)} 늦어요`, todo: SELF_TODO.crypto1d };

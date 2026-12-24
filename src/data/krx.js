@@ -72,7 +72,11 @@ export async function fetchKrxDay(fetcher, key, kind, dayLabelT, codes, navCodes
   const res = await fetcher(`${KRX_ENDPOINTS[kind]}?basDd=${ymdCompact(dayLabelT)}`, { headers: { AUTH_KEY: key, Accept: 'application/json' }, redirect: 'manual' });
   if (res.status === 401 || res.status === 403) throw new Error('KRX_AUTH');
   if (res.status === 429) throw new Error('KRX_RATE_LIMIT');
-  if (!res.ok) throw new Error(`KRX_HTTP_${res.status}`);
+  if (!res.ok) { // 2026-12-25 #F-046: 다른 주소로 보내면(점검·종료 안내 등) 어디인지 남긴다. 쿼리는 뺀다(키가 섞일 수 있음).
+    let to = '';
+    if (res.status >= 300 && res.status < 400) try { const u = new URL(res.headers.get('location') || '', KRX_ENDPOINTS[kind]); if (res.headers.get('location')) to = ` to ${u.host}${u.pathname}`; } catch { /* 주소가 없으면 숫자만 */ }
+    throw new Error(`KRX_HTTP_${res.status}${to}`);
+  }
   return extractKrxRows(await res.text(), codes, dayLabelT, navCodes);
 }
 

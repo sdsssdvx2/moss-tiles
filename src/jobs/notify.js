@@ -10,6 +10,7 @@ import { ymd } from '../core/calendar.js';
 import { symName } from '../config.js';
 import { alertText } from './alert-text.js';
 import { labGlance, SECURITY_SQL } from './glance.js';
+import { failMatters } from './health.js';
 import { sourceName } from '../ui/words.js';
 import { familyRows, familyLine } from './family-view.js';
 import { parseSettings, dueSummaries, eventRoute, migrateLegacyGuard, nextSummaries, DEFAULTS, validateSettings } from '../core/notify-schedule.js';
@@ -42,7 +43,7 @@ async function markEvents(env, list, value) {
  */
 async function dataErrorEvents(env, kv, now) {
   const { results } = await env.DB.prepare('SELECT source, last_ok, last_err, err FROM data_health').all();
-  const bad = results.filter((h) => (h.last_err || 0) > (h.last_ok || 0));
+  const bad = results.filter((h) => (h.last_err || 0) > (h.last_ok || 0) && failMatters(h, kv['ready:krx:1d'], now));
   const prev = new Set(Array.isArray(kv['notify:data:bad']) ? kv['notify:data:bad'] : []);
   const cur = bad.map((h) => h.source).sort();
   const fresh = bad.filter((h) => !prev.has(h.source));
@@ -108,7 +109,7 @@ const TODO_MARK = { ok: '✅', watch: '🟡', wait: '🟡', look: '🔎', act: '
 export async function glanceLines(env, kv, now, { halted = [], fromCron = false } = {}) {
   try {
     const [{ results: healthRows }, { results: security }] = await Promise.all([
-      env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all(), env.DB.prepare(SECURITY_SQL).all()]);
+      env.DB.prepare('SELECT source, last_ok, last_err, err FROM data_health').all(), env.DB.prepare(SECURITY_SQL).all()]);
     const g = labGlance({ kv, healthRows, security, halted, now, fromCron });
     const list = (a, n = 2) => (a.length ? ` — ${a.slice(0, n).join(' / ')}${a.length > n ? ` 외 ${a.length - n}개` : ''}` : '');
     const light = g.level === 'look' && g.stateLines.length ? '🟡' : LIGHT[g.level];
@@ -185,12 +186,12 @@ export async function dailyBriefText(env, now, { queued = [], kv: given = null, 
     const st = runs[best.id].state;
     const days = st.startT ? Math.max(0, Math.floor((now - st.startT) / 86400)) : 0, n = st.fills || 0;
     // 12-06 레드팀: 여럿 중 1등은 운일 수 있어 '몇 개 중 1등'을 늘 적음(추천처럼 읽히지 않게)
-    lines.push(`🧪 연구용 모의 계좌 ${lab.length}개 중 지금 수익률 1등: ${plainName(best.name)} ${pct(ret(best))} (가짜 돈 ${manwon(st.initialCash)} 원으로 ${days}일째 굴리는 중 · 거래 ${n}번${days < 30 || n < 10 ? ' · 기간·거래가 적어 운일 수 있음' : ''})`);
+    lines.push(`🧪 연구용 모의 계좌 ${lab.length}개 중 지금 수익률 1등: ${plainName(best.name)} ${pct(ret(best))} (가짜 돈 ${manwon(st.initialCash)} 원으로 ${days}일째 굴리는 중 · 거래 ${n}번${days < 30 || n < 10 ? ' · 기간·거래가 적어 운일 수 있음' : ''}) — 시험용이라 가족 계좌와는 다른 돈이에요`);
   }
   // 자료가 안 들어오면 '±0원'을 '변화 없음'으로 읽지 않게(12-06 레드팀): 최근 2일 안의 실패만(dailySummaryText와 같은 기준)
   try {
-    const { results } = await env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all();
-    const bad = (results || []).filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400);
+    const { results } = await env.DB.prepare('SELECT source, last_ok, last_err, err FROM data_health').all();
+    const bad = (results || []).filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400 && failMatters(h, kv['ready:krx:1d'], now));
     if (bad.length) lines.push(`⚠️ 자료가 잘 안 들어오는 곳 ${bad.length}개(${bad.slice(0, 3).map((b) => sourceName(b.source)).join(', ')})${bad.some((b) => PRICE_SOURCE.test(b.source)) ? ' — 위 숫자가 늦을 수 있어요' : ' — 가족·연구 계좌 숫자에는 영향이 없어요'}`);
   } catch { /* 줄 하나 빠질 뿐 */ }
   for (const e of queued.slice(0, 5)) lines.push(`🔔 ${alertText(e, { todo: false, strategy: strats.find((s) => s.id === e.strategy_id) || null })}`);
@@ -217,9 +218,9 @@ export async function dailySummaryText(env, now, { settings = parseSettings(null
   }
   let dataLine = false;
   if (settings.events.data !== 'off') {
-    const { results } = await env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all();
+    const { results } = await env.DB.prepare('SELECT source, last_ok, last_err, err FROM data_health').all();
     // 2026-11-23: 오래전 한 번 실패하고 꺼진 출처(예: krx:navbf 11-19)가 매일 '데이터 문제'로 찍히지 않게 최근 2일 실패만
-    const bad = results.filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400);
+    const bad = results.filter((h) => (h.last_err || 0) > (h.last_ok || 0) && now - (h.last_err || 0) < 2 * 86400 && failMatters(h, kv['ready:krx:1d'], now));
     if (bad.length) { lines.push('', `⚠️ 못 받은 자료: ${bad.map((b) => sourceName(b.source)).join(', ')}`); dataLine = true; }
   }
   const ev = queued.filter((e) => !(dataLine && e.kind === 'data_error'));
