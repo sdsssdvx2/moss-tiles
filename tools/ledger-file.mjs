@@ -21,17 +21,17 @@ const columnsOf = (db, table) => db.prepare('SELECT name, pk FROM pragma_table_i
 export const tableNames = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
   .filter((n) => !n.startsWith('sqlite_') && !n.startsWith('_cf_'));
 
-/** DB의 표 이름이 목록과 다른 곳. */
-export function tableGaps(names) {
+/** DB의 표 이름이 목록(columns)과 다른 곳. */
+export function tableGaps(names, columns = TABLES) {
   return [
-    ...names.filter((n) => !TABLES[n] && !LEFT_OUT_TABLES[n]).map((n) => `표 ${n}: 장부 파일 목록에 없음`),
-    ...Object.keys(TABLES).filter((n) => !names.includes(n)).map((n) => `표 ${n}: DB에 없음`),
+    ...names.filter((n) => !columns[n] && !LEFT_OUT_TABLES[n]).map((n) => `표 ${n}: 장부 파일 목록에 없음`),
+    ...Object.keys(columns).filter((n) => !names.includes(n)).map((n) => `표 ${n}: DB에 없음`),
   ];
 }
 /** 표와 칸이 목록과 다른 곳. 빈 배열이면 빠진 것이 없다. */
-export function schemaGaps(db) {
-  const names = tableNames(db), out = tableGaps(names);
-  for (const [t, want] of Object.entries(TABLES)) {
+export function schemaGaps(db, columns = TABLES) {
+  const names = tableNames(db), out = tableGaps(names, columns);
+  for (const [t, want] of Object.entries(columns)) {
     if (!names.includes(t)) continue;
     const have = columnsOf(db, t).map((c) => c.name);
     out.push(...have.filter((c) => !want.includes(c)).map((c) => `칸 ${t}.${c}: 장부 파일 목록에 없음`),
@@ -54,11 +54,14 @@ function secretField(value, path = '') {
   return null;
 }
 
-/** SQLite DB → {migrations, columns, rows}. 줄은 기본 키 차례. */
-export function readLedger(db, { migrations = null } = {}) {
-  refuseGaps(schemaGaps(db));
+/**
+ * SQLite DB → {migrations, columns, rows}. 줄은 기본 키 차례.
+ * columns = 그 DB에 있어야 할 표와 칸. 나눠 되살리는 중인 DB는 파일을 만들 때의 표라서 파일의 columns를 준다.
+ */
+export function readLedger(db, { migrations = null, columns = TABLES } = {}) {
+  refuseGaps(schemaGaps(db, columns));
   const rows = {}, keys = {}, skipped = LEFT_OUT_ROWS.map((x) => ({ ...x, n: 0 }));
-  for (const [t, cols] of Object.entries(TABLES)) {
+  for (const [t, cols] of Object.entries(columns)) {
     keys[t] = columnsOf(db, t).filter((c) => c.pk).sort((a, b) => a.pk - b.pk).map((c) => c.name);
     const rules = skipped.filter((x) => x.table === t);
     rows[t] = [];
@@ -77,7 +80,7 @@ export function readLedger(db, { migrations = null } = {}) {
       }));
     }
   }
-  return { migrations, columns: TABLES, keys, rows, skipped };
+  return { migrations, columns, keys, rows, skipped };
 }
 
 // ---------- 파일 (gzip으로 묶은 JSON 줄) ----------
@@ -110,6 +113,30 @@ export function loadLedger(path) {
   return { madeAt: head.madeAt, migrations: head.migrations, columns: head.columns, keys: head.keys, rows };
 }
 
+/**
+ * 무료 요금제는 하루 10만 줄까지만 쓸 수 있고, 넘으면 UTC 자정까지 그 계정의 모든 D1이 읽기도 쓰기도 막힌다
+ * (2026-09-01부터 적용). 색인마다 한 줄을 더 쓴 것으로 센다. 그래서 큰 장부는 며칠에 나눠 넣는다.
+ */
+export function rowWrites(db) {
+  return Object.fromEntries(Object.keys(TABLES).map((t) => {
+    const bare = /WITHOUT\s+ROWID/i.test(db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(t).sql);
+    return [t, 1 + db.prepare('SELECT origin FROM pragma_index_list(?)').all(t).filter((i) => !(bare && i.origin === 'pk')).length];
+  }));
+}
+/** 이미 들어간 줄(done: 표마다 줄 수) 다음부터 budget만큼. part = 표마다 [처음, 끝), left = 다 넣기까지 남는 쓰기. */
+export function nextPart(ledger, cost, done = {}, budget = Infinity) {
+  const part = {}; let writes = 0, left = 0;
+  for (const t of Object.keys(ledger.columns)) {
+    const from = done[t] || 0, rest = ledger.rows[t].length - from, w = cost[t] || 1;
+    const take = Math.max(0, Math.min(rest, Math.floor((budget - writes) / w)));
+    part[t] = [from, from + take]; writes += take * w; left += (rest - take) * w;
+  }
+  return { part, writes, left };
+}
+/** 장부의 앞부분만(표마다 처음부터 n줄). */
+export const headOf = (ledger, n) => ({ ...ledger, rows: Object.fromEntries(Object.entries(ledger.rows).map(([t, r]) => [t, r.slice(0, n[t] ?? r.length)])) });
+export const rowCounts = (ledger) => Object.fromEntries(Object.entries(ledger.rows).map(([t, r]) => [t, r.length]));
+
 /** 두 장부가 다른 곳. a의 칸만 본다(b에 나중에 생긴 칸은 빼고). 빈 배열이면 모든 줄과 값이 같다. */
 export function diffLedgers(a, b) {
   const out = [];
@@ -134,12 +161,12 @@ function pieces(s, max = 40_000) { // 글자를 쪼개지 않게 나눈다
   return [...out, cur];
 }
 
-function* insertSql(ledger) {
+function* insertSql(ledger, part = null) {
   for (const [t, cols] of Object.entries(ledger.columns)) {
     const head = `INSERT INTO "${t}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES `;
     let buf = [], size = 0;
     const flush = () => { const s = buf.length ? `${head}${buf.join(',')};` : null; buf = []; size = 0; return s; };
-    for (const r of ledger.rows[t]) {
+    for (const r of part ? ledger.rows[t].slice(...part[t]) : ledger.rows[t]) {
       let row = `(${r.map(literal).join(',')})`, more = [];
       if (bytes(row) + bytes(head) > MAX_SQL) { // 아주 긴 글: 앞부분만 넣고 나머지를 이어 붙인다
         const cut = r.map((v) => (typeof v === 'string' && bytes(v) > 5_000 ? pieces(v) : null));
@@ -167,16 +194,17 @@ const MIGRATION_TABLE = `CREATE TABLE d1_migrations(
  * 'new'     = 표가 하나도 없는 DB: 파일을 만들 때의 표를 만들고, 장부를 넣고, 그 뒤에 나온 마이그레이션을 이어서 적용
  * 'empty'   = 표는 있고 줄이 없는 DB
  * 'replace' = 줄이 있는 DB: 장부 표를 비우고 넣음(로그인 표와 비밀값 줄은 그대로)
+ * part를 주면(nextPart) 그 줄만 넣고, 뒤에 나온 마이그레이션은 적용하지 않는다(나눠 넣는 중에는 파일과 표가 같아야 이어진다. 배포가 적용한다).
  */
-export function* restoreSql(ledger, mode, migrations = repoMigrations()) {
+export function* restoreSql(ledger, mode, migrations = repoMigrations(), part = null) {
   const old = ledger.migrations || migrations.map((m) => m.name);
   const missing = old.filter((n) => !migrations.some((m) => m.name === n));
   if (missing.length) throw new LedgerError(`이 저장소에 없는 마이그레이션으로 만든 파일입니다(${missing.join(', ')}). 저장소를 새로 받아 주세요.`);
   const apply = (m) => `${m.sql.trimEnd()}\nINSERT INTO d1_migrations (name) VALUES (${text(m.name)});`;
   if (mode === 'new') { yield MIGRATION_TABLE; for (const m of migrations) if (old.includes(m.name)) yield apply(m); }
   if (mode === 'replace') for (const t of Object.keys(ledger.columns)) yield t === 'kv' ? "DELETE FROM kv WHERE k <> 'tg:hook' AND k NOT LIKE 'auth:%';" : `DELETE FROM "${t}";`;
-  yield* insertSql(ledger);
-  if (mode === 'new') for (const m of migrations) if (!old.includes(m.name)) yield apply(m);
+  yield* insertSql(ledger, part);
+  if (mode === 'new' && !part) for (const m of migrations) if (!old.includes(m.name)) yield apply(m);
 }
 
 /** 메모리 안의 빈 DB에 되살린다. 운영에도 로컬 D1에도 닿지 않는다. */
