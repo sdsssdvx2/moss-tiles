@@ -186,7 +186,7 @@ export const FEEDS = [
     },
   },
   {
-    // 코인 시장 전체·온체인(무료·키 없음): 전체 시가총액·비트코인 점유율 = 코인게코(Cloudflare에서는 늘 403) → 코인파프리카,
+    // 코인 시장 전체·온체인(무료·키 없음): 전체 시가총액·비트코인 점유율 = 코인게코(Cloudflare에서는 403·429) → 코인파프리카 → 코인로어,
     // 활성 주소 수 = Coin Metrics 커뮤니티(CC BY-NC 4.0) → blockchain.info.
     // 2026-12-24: blockchain.info가 12-08에 멈췄는데 날마다 오늘 값으로 적고 있었다 → 자료의 실제 날짜로 적고, 나흘 넘게 묵었으면 안 씀.
     id: 'crypto_global', name: '코인 시장 전체·온체인(시가총액·비트코인 점유율·활성 주소)', every: 12 * HOUR, needs: null,
@@ -201,6 +201,7 @@ export const FEEDS = [
       const g = await first([
         ['coingecko', async () => { const d = (await getJson('https://api.coingecko.com/api/v3/global'))?.data; return okCap({ cap: d?.total_market_cap?.usd, dom: d?.market_cap_percentage?.btc, chg: d?.market_cap_change_percentage_24h_usd }); }],
         ['coinpaprika', async () => { const d = await getJson('https://api.coinpaprika.com/v1/global'); return okCap({ cap: d?.market_cap_usd, dom: d?.bitcoin_dominance_percentage, chg: d?.market_cap_change_24h }); }],
+        ['coinlore', async () => { const d = (await getJson('https://api.coinlore.net/api/global/'))?.[0]; return okCap({ cap: d?.total_mcap, dom: d?.btc_d, chg: d?.mcap_change }); }],
       ]);
       if (g) items.push({ sym: '*crypto', t: day, type: 'onchain', payload: { id: 'cg_global', title: `코인 전체 시가총액 ${(g.cap / 1e12).toFixed(2)}조 달러 (24시간 ${pct(g.chg, 1)}%), 비트코인 점유율 ${g.dom.toFixed(1)}%`, en: `Total crypto market cap $${(g.cap / 1e12).toFixed(2)}T (24h ${pct(g.chg, 1)}%), BTC dominance ${g.dom.toFixed(1)}%`, value: g.cap, dominance: g.dom } });
       const from = new Date((day - 41 * DAY) * 1000).toISOString().slice(0, 10);
@@ -214,7 +215,8 @@ export const FEEDS = [
         const at = a[a.length - 1].t;
         items.push({ sym: 'KRW-BTC', t: Number.isFinite(at) ? Math.floor(at / DAY) * DAY : day, type: 'onchain', payload: { id: 'btc_active_addr', title: `비트코인 하루 활성 주소 ${Math.round(last7 / 1000)}천 개(7일 평균, 이전 한 달 대비 ${pct(chg * 100, 0)}%)`, en: `Bitcoin daily active addresses ${Math.round(last7 / 1000)}k (7d avg, ${pct(chg * 100, 0)}% vs prior month)`, value: last7, chg } });
       }
-      if (!items.length) throw new Error(`CRYPTO_GLOBAL_FAILED ${errors.join(',')}`.slice(0, 120));
+      if (!items.length) throw new Error(`CRYPTO_GLOBAL_FAILED ${errors.join(',')}`.slice(0, 160));
+      if (errors.length) items.partial = errors.join(',').slice(0, 160);
       return items;
     },
   },

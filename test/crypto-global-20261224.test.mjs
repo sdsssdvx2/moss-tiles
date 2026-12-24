@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { FEEDS } from '../src/data/feeds.js';
 import { makeD1 } from './helpers.mjs';
 import { worldLines } from '../src/jobs/ai.js';
+import { feedsTask } from '../src/jobs/feeds.js';
+import { kvAll } from '../src/db/store.js';
 
 const DAY = 86400, NOW = Date.UTC(2026, 11, 24, 2) / 1000, TODAY = Date.UTC(2026, 11, 24) / 1000;
 const feed = FEEDS.find((f) => f.id === 'crypto_global');
@@ -49,4 +51,16 @@ test('같은 날짜면 나중에 받은 줄이 이김(이미 쌓인 멈춘 값�
   const DB = makeD1(), put = (en, at) => DB.raw.prepare("INSERT INTO feed_items (source, t, sym, type, payload, fetched_at) VALUES ('crypto_global',?,'KRW-BTC','onchain',?,?)").run(TODAY - DAY, JSON.stringify({ id: 'btc_active_addr', en }), at);
   put('a frozen', NOW - DAY); put('b fresh', NOW); put('c frozen', NOW - 2 * DAY);
   assert.deepEqual(await worldLines({ DB }, NOW), ['- b fresh']);
+});
+
+test('둘 다 막히면 코인로어, 안 된 출처의 까닭은 남기고 다시 되면 지움', async () => {
+  const DB = makeD1(), env = { DB }, lore = () => Response.json([{ total_mcap: 1.72e12, btc_d: '54.82', mcap_change: '-0.56' }]);
+  const only = Object.fromEntries(FEEDS.filter((f) => f.id !== 'crypto_global').map((f) => [`feed:at:${f.id}`, NOW + 10 * DAY]));
+  const run = async (at, m) => { assert.equal(await feedsTask(env, { ...await kvAll(DB), ...only }, at, { fetcher: web(m) }), true); return kvAll(DB); };
+  let kv = await run(NOW, { coingecko: () => no(429), coinpaprika: () => no(502), coinlore: lore, coinmetrics: () => metrics(TODAY - DAY) });
+  assert.deepEqual(kv['feed:part:crypto_global'], { t: NOW, err: 'coingecko:429,coinpaprika:502' });
+  assert.match(JSON.parse(DB.raw.prepare("SELECT payload FROM feed_items WHERE sym = '*crypto'").get().payload).title, /1\.72조 달러 \(24시간 -0\.6%\), 비트코인 점유율 54\.8%/);
+  const gecko = () => Response.json({ data: { total_market_cap: { usd: 1.8e12 }, market_cap_percentage: { btc: 53 }, market_cap_change_percentage_24h_usd: 1 } });
+  kv = await run(NOW + DAY, { coingecko: gecko, coinmetrics: () => metrics(TODAY) });
+  assert.equal(kv['feed:part:crypto_global'].err, null);
 });
