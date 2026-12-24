@@ -12,6 +12,7 @@ export const DEFAULT_COSTS = {
     sellTaxEtf: 0,
     etfGainTax: 0.154,          // 해외주식형·채권형 ETF 매매차익 배당소득세(지방세 포함). meta.gainTax 인 종목만
     gainTaxFrom: -Infinity,     // 모의 장부는 jobs/paper.js 가 RULES_20261118_FROM 으로 바꿔 넣음(저장 체결 재생 호환)
+    exactFrom: -Infinity,       // 끝자리 계산을 고친 규칙이 적용되는 첫 봉. 모의 장부는 jobs/paper.js 가 RULES_20270104_FROM 으로 바꿔 넣음
     slippage: 0.0005,
     integerQty: true,
     tickRound: 'krx',
@@ -65,9 +66,26 @@ export function roundQty(qty, cost) {
   return Math.floor(qty * f) / f;
 }
 
+/** 이미 거래 단위에 맞는 두 수량을 더하거나 뺀 값. 소수 오차 때문에 끝자리(코인 1억분의 1개)가 사라지지 않게 가장 가까운 단위로 맞춘다. */
+export function snapQty(qty, cost) {
+  if (cost.oldRounding) return roundQty(qty, cost);
+  if (qty <= 0) return 0;
+  const f = cost.integerQty ? 1 : 10 ** (cost.qtyDecimals ?? 8);
+  return Math.round(qty * f) / f;
+}
+
+/**
+ * 2026-12-24 검산에서 찾은 끝자리 차이(수수료 0.5원 올림·코인 수량·살 수 있는 수량)를 고친 규칙을 봉 t에 쓸지.
+ * t < cost.exactFrom 이면 옛 끝자리 그대로(저장된 모의 체결을 다시 돌려도 1:1). 과거 검증은 처음부터 새 규칙.
+ */
+export function costsAt(t, cost) {
+  return cost && t < (cost.exactFrom ?? -Infinity) ? { ...cost, oldRounding: true } : cost;
+}
+
 /** Fee and tax for a fill. Commission rounded to won; tax truncated (won). */
 export function feesFor(side, gross, cost, meta = {}) {
-  const fee = Math.round(gross * cost.commission);
+  const raw = gross * cost.commission; // 90,000원 × 0.015% = 13.5원이 13.4999…로 계산되므로 12자리에서 맞춘 뒤 반올림
+  const fee = Math.round(cost.oldRounding ? raw : Number(raw.toPrecision(12)));
   let tax = 0;
   if (side === 'SELL') tax = Math.floor(gross * (meta.etf ? cost.sellTaxEtf : cost.sellTaxStock));
   return { fee, tax };
@@ -83,6 +101,8 @@ export function gainTaxFor(t, net, basis, cost, meta = {}) {
 export function affordableQty(cash, price, cost) {
   if (price <= 0 || cash <= 0) return 0;
   const q = roundQty(cash / (price * (1 + cost.commission)), cost);
+  // 수수료가 원 단위로 내려가면 한 주 더 살 수 있는 때가 있다
+  if (cost.integerQty && !cost.oldRounding && (q + 1) * price + feesFor('BUY', (q + 1) * price, cost).fee <= cash + 1e-9) return q + 1;
   // B09: the real fee is rounded to whole won; re-cap so gross + rounded fee always fits in cash
   const fee = feesFor('BUY', q * price, cost).fee;
   if (q * price + fee <= cash + 1e-9) return q;

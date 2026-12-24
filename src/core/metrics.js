@@ -62,8 +62,12 @@ export function computeMetrics(points, fills, { market = 'krx', tf = '1d' } = {}
   };
 }
 
-/** Chain segment equity curves (each starting fresh) into one normalised curve. */
-export function chainSegments(segments, start = 1) {
+/**
+ * Chain segment equity curves (each starting fresh) into one normalised curve.
+ * benchPx = Map(t -> 기준 종목 종가). 주면 기준선은 처음부터 끝까지 그냥 들고 있은 값이 된다. 안 주면 구간별 기준선을 이어 붙이는데,
+ * 앞 구간 마지막 봉에서 다음 구간 첫 봉까지의 움직임이 빠진다.
+ */
+export function chainSegments(segments, start = 1, benchPx = null) {
   const out = [];
   let eqBase = start, bBase = start;
   for (const seg of segments) {
@@ -72,6 +76,8 @@ export function chainSegments(segments, start = 1) {
     for (const p of seg) out.push({ t: p.t, equity: eqBase * (p.equity / e0), bench: bBase * (b0 > 0 ? p.bench / b0 : 1), invested: p.equity > 0 ? (p.invested / p.equity) * eqBase * (p.equity / e0) : 0 });
     eqBase = out[out.length - 1].equity; bBase = out[out.length - 1].bench;
   }
+  const px0 = benchPx?.get(out[0]?.t);
+  if (px0 > 0) { let px = px0; for (const p of out) { px = benchPx.get(p.t) ?? px; p.bench = start * (px / px0); } }
   return out;
 }
 

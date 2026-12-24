@@ -7,7 +7,7 @@
 //   3) risk checks (max-drawdown halt, daily loss limit)
 //   4) strategy.decide() on data up to and including bar t -> risk layer -> new pending orders
 import { DAY } from './calendar.js';
-import { fillPrice, feesFor, gainTaxFor, affordableQty, roundQty } from './costs.js';
+import { fillPrice, feesFor, gainTaxFor, affordableQty, roundQty, snapQty, costsAt } from './costs.js';
 import { applyRisk, drawdown } from './risk.js';
 import { applyMarketGuard } from './market-guard.js';
 import { CASH_LIKE } from '../config.js';
@@ -82,7 +82,7 @@ function fillOrders(state, t, feed, opts, fills, events) {
       const net = gross - fee - tax;
       const pnl = net - basis;
       state.cash += net;
-      pos.qty = roundQty(pos.qty - qty, costs);
+      pos.qty = snapQty(pos.qty - qty, costs);
       pos.cost -= basis;
       if (pos.qty <= 0) delete state.pos[o.sym];
       state.fills++; state.sells++; if (pnl > 0) state.wins++;
@@ -97,7 +97,7 @@ function fillOrders(state, t, feed, opts, fills, events) {
       if (gross + fee > state.cash + 1e-6) continue;
       state.cash -= gross + fee;
       const p = state.pos[o.sym] || (state.pos[o.sym] = { qty: 0, cost: 0, entryT: t });
-      p.qty = roundQty(p.qty + qty, costs) || p.qty + qty;
+      p.qty = snapQty(p.qty + qty, costs) || p.qty + qty;
       p.cost += gross + fee;
       state.fills++; state.fees += fee;
       fills.push({ t, sym: o.sym, side: 'BUY', qty, price, gross: r2(gross), fee, tax: 0, pnl: 0, reason: o.reason, cash: r2(state.cash) });
@@ -136,6 +136,8 @@ export function currentWeights(state) {
 export function stepBar(state, t, feed, opts) {
   const fills = [];
   const events = [];
+  const costs = costsAt(t, opts.costs);
+  if (costs !== opts.costs) opts = { ...opts, costs };
   feed.advance(t);
   if (state.startT == null) { state.startT = t; state.epochT = t; }
   state.bars++;

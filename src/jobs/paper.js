@@ -9,7 +9,7 @@ import { cryptoUniverse } from './collect.js';
 import { aiConfigured } from './ai.js';
 import { guardFor } from './market-signals.js';
 import { kstAt } from '../core/calendar.js';
-import { INITIAL_CASH, krxMeta, RULES_20261118_FROM, CANDIDATE_ETFS } from '../config.js';
+import { INITIAL_CASH, krxMeta, RULES_20261118_FROM, RULES_20270104_FROM, CANDIDATE_ETFS } from '../config.js';
 import { mergeCosts } from '../core/costs.js';
 
 export function universeFor(strategy, kv) {
@@ -62,8 +62,8 @@ export async function advanceRun(env, kv, strategy, run, toT, maxBars, { windowF
   const from = Math.max(run.last_t ?? -Infinity, run.start_after ?? -Infinity);
   const signals = run.mode === 'paper' ? await signalsFor(env, strategy, from, toT) : undefined;
   const guard = run.mode === 'paper' ? await guardFor(env, strategy, from, toT) : undefined; // 코인 시장 신호 (paper only)
-  // 모의 장부: 2026-11-18 묶음(ETF 매매차익 세금)은 RULES_20261118_FROM 봉부터 (이전 저장 체결은 옛 규칙으로 1:1 재생)
-  const costs = run.mode === 'paper' ? { ...mergeCosts(strategy.market), gainTaxFrom: RULES_20261118_FROM } : undefined;
+  // 모의 장부: 2026-11-18 묶음(ETF 매매차익 세금)은 RULES_20261118_FROM 봉부터, 끝자리 계산 고침은 RULES_20270104_FROM 봉부터 (이전 저장 체결은 옛 규칙으로 1:1 재생)
+  const costs = run.mode === 'paper' ? { ...mergeCosts(strategy.market), gainTaxFrom: RULES_20261118_FROM, exactFrom: RULES_20270104_FROM } : undefined;
   const opts = buildOpts(strategy, { universe, meta: strategy.market === 'krx' ? krxMeta : {}, signals, guard, costs });
   const syms = [...new Set([...universe, ...Object.keys(run.state.kind === 'futures' ? {} : run.state.pos || {}), strategy.benchSym].filter(Boolean))];
   const series = await loadSeries(env.DB, strategy.market, strategy.timeframe, syms, from - span(strategy), Math.min(toT, Math.max(from, windowFrom ?? from) + (maxBars + 3) * barSec(strategy.timeframe) * (strategy.market === 'krx' ? 3 : 1.2)));
