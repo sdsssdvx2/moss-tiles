@@ -75,16 +75,16 @@ function target(o, tmp) {
 const userTables = (t) => t.query("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name).filter((n) => !n.startsWith('sqlite_') && !n.startsWith('_cf_'));
 
 /** D1에서 장부 표만 한 번에 받아(D1이 내보내는 동안 다른 쓰기를 멈춰 표끼리 어긋나지 않음) 메모리 DB로 읽는다. */
-function pull(t, tmp, names) {
-  const gaps = tableGaps(names);
+function pull(t, tmp, names, columns = TABLES) {
+  const gaps = tableGaps(names, columns);
   if (gaps.length) throw new LedgerError(`${t.label}의 표가 이 저장소의 목록(tools/ledger-tables.mjs)과 달라 멈췄습니다.\n- ${gaps.join('\n- ')}`);
   const applied = names.includes('d1_migrations');
   const sql = join(tmp, 'dump.sql');
   try {
-    t.run(['export', t.name, '--output', sql, '-y', ...[...Object.keys(TABLES), ...(applied ? ['d1_migrations'] : [])].flatMap((x) => ['--table', x])]);
+    t.run(['export', t.name, '--output', sql, '-y', ...[...Object.keys(columns), ...(applied ? ['d1_migrations'] : [])].flatMap((x) => ['--table', x])]);
     const db = new DatabaseSync(':memory:');
     db.exec(`BEGIN;\n${readFileSync(sql, 'utf8')}\nCOMMIT;`);
-    return readLedger(db, { migrations: applied ? db.prepare('SELECT name FROM d1_migrations ORDER BY id').all().map((r) => r.name) : null });
+    return readLedger(db, { columns, migrations: applied ? db.prepare('SELECT name FROM d1_migrations ORDER BY id').all().map((r) => r.name) : null });
   } finally { rmSync(sql, { force: true }); }
 }
 
@@ -138,15 +138,25 @@ async function doCheck(o) {
   return bad ? 2 : 0;
 }
 
+// 무료 한도는 하루(UTC)·계정 단위라, 이 컴퓨터에서 오늘 쓴 줄 수를 적어 두고 같은 날 또 넣는 것을 막는다.
+const WRITES_FILE = join(ROOT, 'ledger-backups', 'restore-writes.json');
+const today = () => new Date().toISOString().slice(0, 10);
+function usedToday() {
+  try { const x = JSON.parse(readFileSync(WRITES_FILE, 'utf8')); return x.day === today() ? Number(x.writes) || 0 : 0; } catch { return 0; }
+}
+function noteWrites(n) { const writes = usedToday() + n; mkdirSync(dirname(WRITES_FILE), { recursive: true }); writeFileSync(WRITES_FILE, JSON.stringify({ day: today(), writes })); }
+
 function doRestore(o, tmp) {
   if (o.out) throw new LedgerError('--out은 export에서 씁니다.');
   if (o.writes && !(Number(o.writes) >= 1)) throw new LedgerError('--writes에는 1 이상의 수를 적어 주세요.');
   const t = target(o, tmp), ledger = fileArg(o), names = userTables(t);
-  const budget = o.writes ? Number(o.writes) : o.remote ? DAY_WRITES : Infinity;
+  const perDay = o.writes ? Number(o.writes) : o.remote ? DAY_WRITES : Infinity, used = o.remote ? usedToday() : 0, budget = Math.max(0, perDay - used);
+  const usedNote = used ? ` 오늘 이 컴퓨터에서 이미 ${num(used)}줄을 썼습니다.` : '';
   const cost = rowWrites(restoreInMemory({ ...ledger, rows: Object.fromEntries(Object.keys(ledger.rows).map((x) => [x, []])) }));
-  let mode = 'new', done = {};
+  const later = repoMigrations().filter((m) => ledger.migrations && !ledger.migrations.includes(m.name)).length; // 파일을 만든 뒤에 나온 것
+  let mode = 'new', done = {}, cleared = 0;
   if (names.length) {
-    const strange = tableGaps(names);
+    const strange = tableGaps(names, ledger.columns);
     if (strange.length) throw new LedgerError(`${t.label}의 표가 이 저장소와 달라 되살리지 않았습니다. 새 D1을 만들어 거기에 되살려 주세요.\n- ${strange.join('\n- ')}`);
     const at = names.includes('d1_migrations') ? t.query('SELECT name FROM d1_migrations ORDER BY id').map((r) => r.name) : [];
     const want = ledger.migrations || repoMigrations().map((m) => m.name);
@@ -154,38 +164,49 @@ function doRestore(o, tmp) {
     const has = t.query(`SELECT ${names.filter((n) => n !== 'd1_migrations').map((n) => `EXISTS(SELECT 1 FROM ${n}) AS ${n}`).join(', ')}`)[0];
     const full = Object.keys(has).filter((n) => has[n]);
     mode = full.length ? 'replace' : 'empty';
-    if (full.length && !o.overwrite) { // 나눠 넣던 것이면(있는 줄이 모두 파일의 앞부분과 같으면) 이어서
-      const have = pull(t, tmp, names), n = rowCounts(have);
+    if (full.length && !o.overwrite && !full.some((n) => LEFT_OUT_TABLES[n])) { // 나눠 넣던 것이면(있는 줄이 모두 파일의 앞부분과 같으면) 이어서
+      const have = pull(t, tmp, names, ledger.columns), n = rowCounts(have);
       if (!have.skipped.some((x) => x.n) && !diffLedgers(headOf(ledger, n), have).length) { mode = 'empty'; done = n; }
     }
-    const all = nextPart(ledger, cost).writes;
-    if (mode === 'replace' && o.overwrite === t.name && 2 * all > budget) { // 지우는 것도 쓰기로 센다. 지운 뒤에 막히면 장부가 빈 채로 남는다
-      throw new LedgerError(`지우고 다시 넣으려면 약 ${num(2 * all)}줄을 써야 해서 멈췄습니다(이번 몫 ${num(budget)}줄). 아무것도 바꾸지 않았습니다.\n새 D1에 되살리거나, 지난 7일 안이면 time-travel로 되돌려 주세요. 유료 요금제면 --writes에 큰 수를 적으면 됩니다.`);
+    if (mode === 'replace' && o.overwrite === t.name) { // 지우는 것도 쓰기로 센다(지금 DB에 있는 줄 수만큼). 지운 뒤에 막히면 장부가 빈 채로 남는다
+      const old = t.query(`SELECT ${Object.keys(ledger.columns).map((n) => `(SELECT COUNT(*) FROM ${n})`).join(' + ')} AS n`)[0].n;
+      cleared = old; const need = old + nextPart(ledger, cost).writes;
+      if (need > budget) throw new LedgerError(`지우고 다시 넣으려면 약 ${num(need)}줄을 써야 해서 멈췄습니다(이번 몫 ${num(budget)}줄).${usedNote} 아무것도 바꾸지 않았습니다.\n새 D1에 되살리거나, 지난 7일 안이면 time-travel로 되돌려 주세요. 유료 요금제면 --writes에 큰 수를 적으면 됩니다.`);
     }
     if (mode === 'replace' && o.overwrite !== t.name) {
-      throw new LedgerError(`${t.label}가 비어 있지 않아 되살리지 않았습니다(줄이 있는 표: ${full.join(', ')}). 아무것도 바꾸지 않았습니다.\n빈 D1에 되살리는 것이 안전합니다. 지금 있는 장부를 지우고 바꾸려면 --overwrite ${t.name}를 붙이세요.`);
+      throw new LedgerError(`${t.label}가 비어 있지 않아 되살리지 않았습니다(줄이 있는 표: ${full.join(', ')}). 아무것도 바꾸지 않았습니다.\n새 D1을 만들어 거기에 되살리는 것이 안전합니다(나눠 넣던 중에 봇이 돌았을 때도 새 D1에 처음부터). 지금 있는 장부를 지우고 바꾸려면 --overwrite ${t.name}를 붙이세요.`);
     }
     if (mode === 'replace') {
       const before = defaultOut('before-restore-');
-      save(before, pull(t, tmp, names));
+      save(before, pull(t, tmp, names, ledger.columns));
       say(`지우기 전 장부를 따로 담았습니다: ${before}`);
     }
   }
   const next = nextPart(ledger, cost, done, budget), whole = !next.left && !Object.values(done).some(Boolean);
-  if (!next.writes && next.left) throw new LedgerError('--writes가 너무 작아 한 줄도 넣지 못합니다.');
-  if (next.writes || mode !== 'empty') {
+  if (!next.writes && next.left) throw new LedgerError(used ? `오늘 몫을 다 써서 넣지 않았습니다.${usedNote} 무료 한도는 오전 9시(한국 시각)에 풀립니다. 그 뒤에 같은 명령을 다시 실행하세요.` : '--writes가 너무 작아 한 줄도 넣지 못합니다.');
+  const writes = next.writes || mode !== 'empty';
+  if (writes) {
     const sql = join(tmp, 'restore.sql');
     writeFileSync(sql, [...restoreSql(ledger, mode, undefined, whole ? null : next.part)].join('\n'), { mode: 0o600 });
-    t.run(['execute', t.name, '--file', sql, '-y']);
+    if (o.remote) noteWrites(next.writes + cleared); // 넣기 전에 적는다: 넣은 뒤 끊겨도 오늘 또 넣지 않게
   }
   const upTo = Object.fromEntries(Object.entries(next.part).map(([x, p]) => [x, p[1]]));
-  const diff = diffLedgers(headOf(ledger, upTo), pull(t, tmp, userTables(t)));
+  let diff;
+  try {
+    if (writes) t.run(['execute', t.name, '--file', join(tmp, 'restore.sql'), '-y']);
+    // 빈 D1에 한 번에 넣었을 때만 뒤에 나온 마이그레이션까지 적용돼 있다. 나머지는 파일을 만들 때의 표
+    diff = diffLedgers(headOf(ledger, upTo), pull(t, tmp, userTables(t), mode === 'new' && whole ? TABLES : ledger.columns));
+  } catch (e) {
+    if (writes && e instanceof LedgerError) e.message += `\n\n이번 몫 ${num(next.writes)}줄은 이미 들어갔을 수 있습니다. ${o.remote ? '무료 요금제면 내일 오전 9시(한국 시각) 뒤에 같은 명령을 다시 실행하세요.' : '같은 명령을 다시 실행하세요.'} 들어간 데까지 확인하고 이어서 넣습니다.`;
+    throw e;
+  }
   if (diff.length) throw new LedgerError(`되살렸지만 다시 읽어 보니 파일과 다른 곳이 있습니다. 이 DB를 쓰지 마세요.\n- ${diff.join('\n- ')}`);
   if (next.left) {
-    say(`${t.label}에 이번 몫 ${num(next.writes)}줄을 넣었고, 넣은 데까지는 파일과 같습니다. 아직 약 ${num(next.left)}줄을 더 써야 합니다.\n무료 요금제의 하루 한도 때문에 나눠 넣습니다. 내일 오전 9시(한국 시각) 뒤에 같은 명령을 다시 실행하면 이어서 넣습니다(${Math.ceil(next.left / budget)}번 남음).\n다 넣기 전에는 배포하지 마세요. 봇이 줄을 만들면 이어서 넣을 수 없습니다.`);
+    say(`${t.label}에 이번 몫 ${num(next.writes)}줄을 넣었고, 넣은 데까지는 파일과 같습니다. 아직 약 ${num(next.left)}줄을 더 써야 합니다.\n무료 요금제의 하루 한도 때문에 나눠 넣습니다. 내일 오전 9시(한국 시각) 뒤에 같은 명령을 다시 실행하면 이어서 넣습니다(${Math.ceil(next.left / perDay)}번 남음).\n다 넣기 전에는 배포하지 마세요. 봇이 줄을 만들면 이어서 넣을 수 없습니다.`);
     return 3;
   }
-  say(`${t.label}에 되살렸고, 다시 읽어 보니 모든 줄과 값이 파일과 같습니다. (만든 때 ${ledger.madeAt})`);
+  say(`${writes ? `${t.label}에 되살렸고, 다시 읽어 보니 모든 줄과 값이 파일과 같습니다.` : `${t.label}에 이미 모두 들어 있고, 모든 줄과 값이 파일과 같습니다. 아무것도 넣지 않았습니다.`} (만든 때 ${ledger.madeAt})`);
+  if (later && !(mode === 'new' && whole)) say(`파일을 만든 뒤에 나온 마이그레이션 ${later}개는 아직 적용하지 않았습니다. 다음 배포가 적용합니다.`);
 }
 
 process.on('SIGINT', () => {}); // 도중에 끊어도 아래 finally가 임시 파일(걸러 내기 전 사본)을 지우게

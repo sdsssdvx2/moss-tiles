@@ -21,17 +21,17 @@ const columnsOf = (db, table) => db.prepare('SELECT name, pk FROM pragma_table_i
 export const tableNames = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
   .filter((n) => !n.startsWith('sqlite_') && !n.startsWith('_cf_'));
 
-/** DB의 표 이름이 목록과 다른 곳. */
-export function tableGaps(names) {
+/** DB의 표 이름이 목록(columns)과 다른 곳. */
+export function tableGaps(names, columns = TABLES) {
   return [
-    ...names.filter((n) => !TABLES[n] && !LEFT_OUT_TABLES[n]).map((n) => `표 ${n}: 장부 파일 목록에 없음`),
-    ...Object.keys(TABLES).filter((n) => !names.includes(n)).map((n) => `표 ${n}: DB에 없음`),
+    ...names.filter((n) => !columns[n] && !LEFT_OUT_TABLES[n]).map((n) => `표 ${n}: 장부 파일 목록에 없음`),
+    ...Object.keys(columns).filter((n) => !names.includes(n)).map((n) => `표 ${n}: DB에 없음`),
   ];
 }
 /** 표와 칸이 목록과 다른 곳. 빈 배열이면 빠진 것이 없다. */
-export function schemaGaps(db) {
-  const names = tableNames(db), out = tableGaps(names);
-  for (const [t, want] of Object.entries(TABLES)) {
+export function schemaGaps(db, columns = TABLES) {
+  const names = tableNames(db), out = tableGaps(names, columns);
+  for (const [t, want] of Object.entries(columns)) {
     if (!names.includes(t)) continue;
     const have = columnsOf(db, t).map((c) => c.name);
     out.push(...have.filter((c) => !want.includes(c)).map((c) => `칸 ${t}.${c}: 장부 파일 목록에 없음`),
@@ -54,11 +54,14 @@ function secretField(value, path = '') {
   return null;
 }
 
-/** SQLite DB → {migrations, columns, rows}. 줄은 기본 키 차례. */
-export function readLedger(db, { migrations = null } = {}) {
-  refuseGaps(schemaGaps(db));
+/**
+ * SQLite DB → {migrations, columns, rows}. 줄은 기본 키 차례.
+ * columns = 그 DB에 있어야 할 표와 칸. 나눠 되살리는 중인 DB는 파일을 만들 때의 표라서 파일의 columns를 준다.
+ */
+export function readLedger(db, { migrations = null, columns = TABLES } = {}) {
+  refuseGaps(schemaGaps(db, columns));
   const rows = {}, keys = {}, skipped = LEFT_OUT_ROWS.map((x) => ({ ...x, n: 0 }));
-  for (const [t, cols] of Object.entries(TABLES)) {
+  for (const [t, cols] of Object.entries(columns)) {
     keys[t] = columnsOf(db, t).filter((c) => c.pk).sort((a, b) => a.pk - b.pk).map((c) => c.name);
     const rules = skipped.filter((x) => x.table === t);
     rows[t] = [];
@@ -77,7 +80,7 @@ export function readLedger(db, { migrations = null } = {}) {
       }));
     }
   }
-  return { migrations, columns: TABLES, keys, rows, skipped };
+  return { migrations, columns, keys, rows, skipped };
 }
 
 // ---------- 파일 (gzip으로 묶은 JSON 줄) ----------

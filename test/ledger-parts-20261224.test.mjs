@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './helpers.mjs';
 import { TABLES } from '../tools/ledger-tables.mjs';
-import { diffLedgers, headOf, nextPart, readLedger, restoreInMemory, restoreSql, rowCounts, rowWrites } from '../tools/ledger-file.mjs';
+import { diffLedgers, headOf, nextPart, readLedger, restoreInMemory, restoreSql, rowCounts, rowWrites, tableGaps } from '../tools/ledger-file.mjs';
 
 function sample() {
   const { raw } = makeD1();
@@ -47,6 +47,25 @@ test('도중에 봇이 줄을 만들었으면 앞부분과 달라 이어 넣지 
   db.exec("INSERT INTO kv VALUES ('aaa','1',1)");
   const have = readLedger(db);
   assert.notDeepEqual(diffLedgers(headOf(ledger, rowCounts(have)), have), []);
+});
+
+test('파일을 만든 뒤 표에 칸이 늘어도 나눠 넣고, 그 DB를 파일의 표 기준으로 읽는다', () => {
+  const { raw, ledger } = sample(), columns = { ...ledger.columns, fills: ledger.columns.fills.filter((c) => c !== 'phase') };
+  const at = columns.fills.map((c) => ledger.columns.fills.indexOf(c));
+  const old = { ...ledger, columns, migrations: ['0001_init.sql'], rows: { ...ledger.rows, fills: ledger.rows.fills.map((r) => at.map((i) => r[i])) } };
+  const db = makeEmpty(), cost = rowWrites(raw);
+  let done = {}, left = 1;
+  for (let day = 0; left; day++) {
+    assert.ok(day < 20);
+    const p = nextPart(old, cost, done, 400); left = p.left;
+    for (const x of restoreSql(old, day ? 'empty' : 'new', undefined, p.part)) db.exec(x);
+    const have = readLedger(db, { columns }); done = rowCounts(have);
+    assert.deepEqual(diffLedgers(headOf(old, done), have), []);
+  }
+  assert.deepEqual(done, rowCounts(old));
+  assert.throws(() => readLedger(db), /칸 fills\.phase: DB에 없음/);
+  assert.deepEqual(tableGaps(['kv'], { kv: ['k'] }), []);
+  assert.deepEqual(tableGaps(['kv', 'nope'], { kv: ['k'], later: ['x'] }), ['표 nope: 장부 파일 목록에 없음', '표 later: DB에 없음']);
 });
 
 /** 표가 하나도 없는 DB. */
