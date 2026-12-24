@@ -8,7 +8,7 @@ export async function feedsTask(env, kv, now, { fetcher = fetch } = {}) {
   for (const f of FEEDS) {
     if (f.needs && !env[f.needs]) continue;
     const k = `feed:at:${f.id}`;
-    if ((kv[k] || 0) > now - f.every) continue;
+    if ((kv[k] || 0) > now - (f.everyAt ? f.everyAt(now) : f.every)) continue;
     kv[k] = now;
     try {
       const items = await f.fetch(fetcher, env, now);

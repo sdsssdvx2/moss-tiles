@@ -2,6 +2,7 @@
 // Pure: no I/O. Orders are VIRTUAL; there is no code path that reaches a broker.
 //
 // Bar processing order for bar t (identical in backtest and live paper):
+//   0) ETF distributions paid by this bar's date (domestic paper ledgers only, core/dist.js)
 //   1) fill orders decided at the previous bar's close at THIS bar's open (+slippage, fees, tax)
 //   2) mark to market at this bar's close
 //   3) risk checks (max-drawdown halt, daily loss limit)
@@ -10,7 +11,8 @@ import { DAY } from './calendar.js';
 import { fillPrice, feesFor, gainTaxFor, affordableQty, roundQty, snapQty, costsAt } from './costs.js';
 import { applyRisk, drawdown } from './risk.js';
 import { applyMarketGuard } from './market-guard.js';
-import { CASH_LIKE } from '../config.js';
+import { payDist, noteHoldings } from './dist.js';
+import { CASH_LIKE, symName } from '../config.js';
 
 export class Feed {
   /** @param {Record<string, Array<{t:number,o:number,h:number,l:number,c:number,v:number}>>} series ascending by t */
@@ -117,7 +119,7 @@ function mark(state, t, feed, opts) {
   state.peak = Math.max(state.peak, state.equity);
   if (opts.benchSym && state.lastPx[opts.benchSym]) {
     if (state.benchStart == null) state.benchStart = state.lastPx[opts.benchSym];
-    state.bench = state.initialCash * (state.lastPx[opts.benchSym] / state.benchStart);
+    state.bench = state.initialCash * (state.lastPx[opts.benchSym] / state.benchStart) * (state.benchDist || 1);
   }
   return inv;
 }
@@ -131,7 +133,7 @@ export function currentWeights(state) {
 
 /**
  * Process one bar. Mutates and returns state.
- * @param opts {strategy, params, universe, benchSym, costs, risk, meta, signals, guard}
+ * @param opts {strategy, params, universe, benchSym, costs, risk, meta, signals, guard, dist}
  */
 export function stepBar(state, t, feed, opts) {
   const fills = [];
@@ -146,7 +148,9 @@ export function stepBar(state, t, feed, opts) {
   const wk = Math.floor((t / DAY + 3) / 7); // weeks starting Monday
   if (wk !== state.weekKey) { state.weekKey = wk; state.weekStartEquity = state.equity; }
 
+  if (opts.dist) payDist(state, state.lastT, t, opts.dist, events, symName, opts.benchSym); // ETF 분배금(국내 모의 장부만, core/dist.js)
   fillOrders(state, t, feed, opts, fills, events);
+  if (opts.dist) noteHoldings(state, t);
   const invested = mark(state, t, feed, opts);
   const risk = opts.risk;
 

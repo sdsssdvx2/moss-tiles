@@ -1,20 +1,28 @@
 // Non-price data feeds as plugins with one common item schema:
 //   { source, t (epoch s), sym ('*' = market-wide), type, payload (object), fetched_at }
 // Health is tracked per source in data_health ('feed:<id>'). All feeds are optional and cheap.
-import { DAY, HOUR } from '../core/calendar.js';
+import { DAY, HOUR, kstDayT, kstParts, isKrxBusinessDay } from '../core/calendar.js';
 import { healthOk, healthErr } from '../db/store.js';
 
 const decodeXml = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
 
 export function parseRssTitles(xml, max = 15) {
   const out = [];
-  const re = /<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?(?:<pubDate>([\s\S]*?)<\/pubDate>)?[\s\S]*?<\/item>/g;
+  const re = /<item>([\s\S]*?)<\/item>/g; // 2026-12-24: 글 하나씩 잘라서 찾는다. 예전 식은 제목 뒤에 다른 칸이 있으면 기사 시각을 놓쳐, 같은 제목이 받을 때마다 새 글로 다시 쌓였다
   let m;
   while ((m = re.exec(xml)) && out.length < max) {
-    const t = Date.parse(m[2] || '') / 1000;
-    out.push({ title: decodeXml(m[1]).slice(0, 200), t: Number.isFinite(t) ? Math.floor(t) : null });
+    const title = m[1].match(/<title>([\s\S]*?)<\/title>/), date = m[1].match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+    if (!title) continue;
+    const t = Date.parse(date ? decodeXml(date[1]) : '') / 1000;
+    out.push({ title: decodeXml(title[1]).slice(0, 200), t: Number.isFinite(t) ? Math.floor(t) : null });
   }
   return out;
+}
+
+/** 뉴스 받는 간격(2026-12-24 #F-034): 국내 장이 서는 날 8~16시에는 1시간, 그 밖에는 3시간. 예전에는 늘 6시간. */
+export function newsEvery(now) {
+  const d = kstDayT(now), hh = kstParts(now).hh;
+  return isKrxBusinessDay(d) && hh >= 8 && hh < 16 ? HOUR : 3 * HOUR;
 }
 
 // ---- 뉴스레터(2026-11-24, #F-009 ②): 무료 RSS 두 곳, 비교 장부(공시·뉴스레터 포함 AI 점수) 입력 전용 ----
@@ -98,7 +106,7 @@ export function macroItem(m, bars) {
 export const DART_UA = 'family-invest-paper/1.0';
 export const FEEDS = [
   {
-    id: 'news_kr', name: '뉴스 제목(언론사 RSS + 구글 뉴스, 한국어)', every: 6 * HOUR, needs: null,
+    id: 'news_kr', name: '뉴스 제목(언론사 RSS + 구글 뉴스, 한국어)', every: 3 * HOUR, everyAt: newsEvery, needs: null,
     // Google News blocks Cloudflare egress (503), so publisher RSS feeds are the main source; each source is optional
     // and the feed only fails when ALL of them fail. Only the newest part of each feed is parsed (CPU budget).
     sources: [
@@ -110,7 +118,7 @@ export const FEEDS = [
     queries: [['*crypto', '비트코인 OR 이더리움'], ['*krx', '코스피 OR 증시'], ['379800', 'S&P500 미국증시']],
     async fetch(fetcher, env, now) {
       const items = [], errors = [];
-      const take = (sym, xml, n) => { for (const it of parseRssTitles(String(xml).slice(0, 60000), n)) if (!it.t || it.t > now - 2 * DAY) items.push({ sym, t: it.t || now, type: 'headline', payload: { title: it.title } }); };
+      const take = (sym, xml, n) => { for (const it of parseRssTitles(String(xml).slice(0, 60000), n)) if (!it.t || it.t > now - 2 * DAY) items.push({ sym, t: Math.min(it.t || now, now), type: 'headline', payload: { title: it.title } }); };
       for (const [sym, url] of this.sources) {
         try { const res = await fetcher(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; family-invest-paper/2; read-only headlines)' } }); if (!res.ok) throw new Error(String(res.status)); take(sym, await res.text(), 12); }
         catch (e) { errors.push(`${url.split('/')[2]}:${String(e?.message || e).slice(0, 20)}`); }
