@@ -4,3 +4,6 @@ backtest/.cache/
 backtest/results/latest.json
 backtest/results/fixtures*
 wrangler.deploy.jsonc
+# 가상 장부 파일(가족 설정이 들어 있음). 공개 저장소에 올리지 않는다
+ledger-backups/
+moss-ledger-*

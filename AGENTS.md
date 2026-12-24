@@ -26,9 +26,9 @@ npm run research                   # node backtest/run.mjs --research --export b
 ```
 
 - `npm run research`는 업비트·네이버 공개 시세를 네트워크로 받고 `backtest/trials.json`, `backtest/candidates.json` 등 커밋되는 파일을 고친다(`backtest/run.mjs`, `weekly.yml`의 커밋 대상). `--fixtures`를 붙이면 테스트용 가짜 데이터로 돌고 그 파일들은 쓰지 않는다(`backtest/run.mjs` 95·133·349·516행 부근).
-- 로컬 `wrangler dev` 명령은 scripts에 없다. 확인 못 함.
+- 로컬 `wrangler dev` 명령은 scripts에 없다. 띄우는 명령, 저장소에 없는 것, 새 계정에 다시 세우는 순서는 [`RESTORE.md`](RESTORE.md)에 있다(2026-12-24 로컬에서 띄워 봄).
 - Node 20 이상(`package.json` engines), 워크플로는 Node 26.
-- 이번 작성 때 테스트는 실행하지 않았다.
+- 2026-12-24 `eeb953f`, 리눅스 Node 22: `npm install` 뒤 `npm test` 349개 통과.
 
 ## 4. 건드리면 안 되는 것
 
@@ -36,6 +36,7 @@ npm run research                   # node backtest/run.mjs --research --export b
 - `main`의 `backtest/results/import.json` 변경 = 운영 Worker가 6시간 안에 가져감(`src/jobs/research-pull.js`).
 - `backtest/candidates.json`, `backtest/holdout.json`, `backtest/trials.json`은 사전 등록 후보 판정 장부다. weekly 잡이 판정 기록을 남기려고 실패해도 커밋하도록 돼 있다(`weekly.yml` 주석, `backtest/CANDIDATES-PREREG.md`). 손으로 고치거나 로컬 연구 결과를 커밋하면 판정 기록이 바뀐다.
 - 운영 데이터 삭제: `POST /api/admin/reset-sleeve`는 공격형 슬롯의 `runs`·`equity`·`fills`를 지운다("주인 결정만", `src/worker.js` 155행 부근). `POST /api/import`(`IMPORT_TOKEN`)·`POST /api/ingest`(`INGEST_TOKEN`)는 운영 D1에 연구 결과·데이터를 넣는다(`src/worker.js`). `node backtest/run.mjs --push <주소>`는 `IMPORT_TOKEN`으로 운영 Worker에 올린다(`backtest/run.mjs`).
+- 표나 칸을 더하는 마이그레이션은 `tools/ledger-tables.mjs`에도 적는다(담거나, 까닭과 함께 뺀다). 안 적으면 `test/ledger-export-20261224.test.mjs`가 실패해 배포가 멈춘다. `node tools/ledger.mjs restore … --remote --overwrite`는 운영 장부를 지우고 바꾸므로 사람이 정한다.
 - 텔레그램 발송: `POST /api/admin/test-telegram`, `/api/notify/test`, Cron 알림(`src/worker.js`, `src/jobs/notify.js`).
 - 과금 가능성: Workers AI는 무료 한도(하루 10k neurons) 안으로 계산돼 있다(`wrangler.jsonc` 주석). `AI_ENDPOINT`+`AI_API_KEY`+`AI_MODEL`을 넣으면 외부 OpenAI 호환 API를 쓰며 "paid later"라고 적혀 있다(`src/jobs/ai.js`, `src/jobs/ask.js`). `LLM_ENDPOINT`·`LLM_API_KEY`·`LLM_MODEL`을 넣으면 백테스트가 외부 LLM을 부른다(`backtest/llm-ideas.mjs`). 계정의 Cloudflare 요금제는 확인 못 함.
 - `wrangler.jsonc` 주석: 옛 Worker `family-invest-krx-paper-…`와 그 D1은 대체용으로 손대지 않고 둔다.
@@ -82,6 +83,8 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 | `DART_API_KEY` | 공시(`src/data/feeds.js`) |
 | `EXPORT_TOKEN`, `IMPORT_TOKEN`, `INGEST_TOKEN` | 기계용 API `/api/signals`, `/api/import`·`/api/research-state`, `/api/ingest`(`src/worker.js`) |
 | `AI_ENDPOINT`, `AI_API_KEY` | 외부 OpenAI 호환 AI(`src/jobs/ai.js`, `src/jobs/ask.js`) |
+| `FAMILY_FOLLOW` | `off`면 가족 계좌가 따를 전략을 저절로 정하지 않음(`src/jobs/lifecycle.js`) |
+| `KRX_OPENAPI_END` | KRX 공식 API가 끝나는 날을 바꿀 때(없으면 코드의 날짜, `src/jobs/collect.js`) |
 | `FEEDS_ENABLED`, `ALLOC_JSON`, `GATES_JSON`, `KRX_NAV_BACKFILL_YEARS`, `PAPER_STEPS_PER_TICK`, `OVERVIEW_CACHE_IN_TICK`, `D1_READ_SOFT`, `D1_READ_HARD` | 동작 조절(`src/jobs/*.js`, `src/worker.js`) |
 
 로컬 백테스트: `IMPORT_TOKEN`(`--push`), `MOSS_SYNTHETIC`, `LLM_ENDPOINT`, `LLM_API_KEY`, `LLM_MODEL` (`backtest/run.mjs`, `backtest/llm-ideas.mjs`).
