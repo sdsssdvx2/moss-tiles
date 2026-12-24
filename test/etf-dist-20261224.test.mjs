@@ -99,3 +99,33 @@ test('받기: 종목마다 하루 한 번, 실패하면 장부 줄은 그대로 
   assert.equal(await distTask({ DB }, {}, now, { fetcher: ok }), false, '시세 준비 전에는 안 받음');
   for (const style of ['simple', 'detail']) assert.equal(eventRoute('dist', { nowSec: now, settings: parseSettings({ style }) }), 'drop');
 });
+
+test('기준일 정정·취소: 두 번 주지 않고, 준 뒤에는 안 바뀜, 짧게 온 목록은 그대로 둠', () => {
+  const R = dayT('20270125');
+  const a = mergeDist([], S, [row('20270129', '20270203', 100)], R).items;
+  assert.equal(a.length, 1);
+  const b = mergeDist(a, S, [row('20270128', '20270203', 100)], R).items;
+  assert.deepEqual(b.map((x) => x.rec), [dayT('20270128')]); // 옛 줄은 빠지고 하나만
+  assert.equal(mergeDist(a, S, [], R).items, a);
+  assert.deepEqual(mergeDist(a, S, [row('20261230', '20270105', 100), row('20260130', '20260203', 90)], R).items, []); // 취소됨
+  const after = dayT('20270204');
+  assert.deepEqual(mergeDist(a, S, [row('20270128', '20270203', 120)], after).items, a); // 이미 줌
+  assert.equal(mergeDist(a, S, [row('20270129', '20270203', 100), row('20270226', '20270304', 80)], after).items.length, 2);
+  assert.equal(mergeDist([], S, [row('20270103', '20270106', 100), row('20270131', '20270203', 5)], dayT('20270104')).items[0].ex, prevKrxBusinessDay(dayT('20270129'))); // 기준일이 일요일
+});
+
+test('비교 기준선도 분배금을 받음: 계속 들고 있던 만큼만, 세금 뺀 값', async () => {
+  const DB = await setup(), s = book(D[0]), run = fresh();
+  const kv = { 'krx:dist': { v: 1, at: {}, items: [{ sym: S, rec: D[5], ex: D[4], pay: D[7], amt: 1000 }] } };
+  const { points } = await go(DB, kv, s, run, D.at(-1));
+  assert.equal(points.find((p) => p.t === D[6]).bench, 10_000_000);
+  assert.equal(points.find((p) => p.t === D[7]).bench, 10_084_600); // 1,000원 × 0.846 / 100,000원
+  assert.equal(points.at(-1).bench, 10_084_600);
+});
+
+test('출처의 칸 이름이 바뀌면 조용히 넘기지 않고 오류로 남김', async () => {
+  const DB = await setup(), kv = { 'ready:krx:1d': D[0] };
+  await distTask({ DB }, kv, 1_800_000_000, { fetcher: async (u) => new Response(JSON.stringify({ code: u.match(/etf\/(\w+)\.json/)[1], distributions: { recent: [{ pay: '20270103' }] } })) });
+  const h = DB.raw.prepare("SELECT * FROM data_health WHERE source='dist:etfro'").get();
+  assert.match(h.err, /ETFRO_SHAPE/);
+});

@@ -208,10 +208,9 @@ export function parseAiResponse(text, syms = AI_SYMBOLS) {
   return Object.keys(scores).length || Object.keys(veto).length ? { scores, veto } : null;
 }
 
-/** 지금 AI 장부 프롬프트에서 빼는 피드 종류(macro·onchain은 '세계 지표' 줄로 따로 들어감). */
 /**
  * AI에 줄 뉴스 60줄 고르기(2026-12-24 #F-034). 뉴스를 더 자주 받으면 '최근 60줄'이 두세 시간치로 좁아진다 →
- * 같은 제목은 한 번만, 제목 아닌 것(공지·지표)은 최근 20줄까지, 제목은 새것 절반 + 나머지 하루치에서 고르게. 줄 수·24시간 창·글 모양은 예전 그대로.
+ * 같은 제목은 한 번만, 제목 아닌 것(공지·지표)은 최근 10줄까지(업비트 홍보 공지가 많다), 제목은 새것 절반 + 나머지 하루치에서 고르게. 줄 수·24시간 창·글 모양은 예전 그대로.
  */
 export function pickNews(rows, max = 60) {
   const seen = new Set(), heads = [], rest = [];
@@ -220,7 +219,7 @@ export function pickNews(rows, max = 60) {
     if (seen.has(k)) continue;
     seen.add(k); (r.type === 'headline' ? heads : rest).push(r);
   }
-  const keep = new Set(rest.slice(0, 20)), room = max - keep.size;
+  const keep = new Set(rest.slice(0, 10)), room = max - keep.size;
   if (heads.length <= room) heads.forEach((h) => keep.add(h));
   else {
     const fresh = Math.ceil(room / 2), old = heads.slice(fresh), n = room - fresh;
@@ -229,6 +228,7 @@ export function pickNews(rows, max = 60) {
   }
   return rows.filter((r) => keep.has(r));
 }
+/** 지금 AI 장부 프롬프트에서 빼는 피드 종류(macro·onchain은 '세계 지표' 줄로 따로 들어감). */
 export const AI_MAIN_EXCLUDED_TYPES = Object.freeze(['macro', 'onchain', 'disclosure', 'newsletter']);
 
 /** 같은 프롬프트로 판단 2표본 + 다른 무료 모델 교차 → 합친 점수. 본 AI와 공시 비교가 같은 절차를 쓴다(입력만 다르게, 2026-11-24). */
@@ -266,6 +266,7 @@ export async function aiTask(env, kv, now, { fetcher = fetch } = {}) {
   if ((kv['ai:at'] || 0) > now - AI_INTERVAL) return false;
   kv['ai:at'] = now;
   // 2026-11-23 (#F-002 ③): 공시(DART)·뉴스레터는 지금 AI 장부의 입력을 바꾸지 않게 뺀다 → 따로 만들 비교 장부에서만 시험(기준 불변, P6)
+  // 2026-12-24부터 뉴스 60줄을 pickNews로 고른다(출처·종류는 같음). 그 전후의 AI 점수는 입력이 달라 바로 견주지 않는다
   const { results } = await env.DB.prepare(`SELECT source, sym, type, payload FROM feed_items WHERE t >= ? AND type NOT IN (${AI_MAIN_EXCLUDED_TYPES.map((x) => `'${x}'`).join(', ')}) ORDER BY t DESC LIMIT 600`).bind(now - DAY).all();
   const mctx = await marketContext(env, now);
   mctx.world = await worldLines(env, now);

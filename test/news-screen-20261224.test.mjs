@@ -43,7 +43,7 @@ test('같은 기사를 다시 받아도 한 줄, 앞날 시각은 지금으로',
   assert.ok(DB.raw.prepare('SELECT MAX(t) t FROM feed_items').get().t <= NOW + HOUR);
 });
 
-test('AI에 줄 60줄: 중복 없이, 새것 절반과 하루치 고르게, 공지·지표는 20줄까지, 적으면 그대로', () => {
+test('AI에 줄 60줄: 중복 없이, 새것 절반과 하루치 고르게, 공지·지표는 10줄까지, 적으면 그대로', () => {
   const h = (i) => ({ source: 'n', sym: '*krx', type: 'headline', payload: `{"title":"t${i}"}` });
   const rows = [...Array(200)].map((_, i) => h(i));
   const got = pickNews([{ ...rows[0] }, ...rows]);
@@ -58,14 +58,14 @@ test('AI에 줄 60줄: 중복 없이, 새것 절반과 하루치 고르게, 공�
   const notice = [...Array(50)].map((_, i) => ({ source: 'm', sym: '*', type: 'notice', payload: `n${i}` }));
   const mix = pickNews([...notice, ...rows]);
   assert.equal(mix.length, 60);
-  assert.equal(mix.filter((r) => r.type === 'notice').length, 20);
+  assert.equal(mix.filter((r) => r.type === 'notice').length, 10);
 });
 
 const D = { verdict: 'not_ready', nearest: { id: 'a' }, candidates: [{ id: 'a', name: 'A. 변동성 조절(월간)', checks: [
   { ok: true, text: '과거 자료 검증 통과(보존 구간)' }, { ok: false, text: '운영 점검 통과(모의 장부가 백테스트와 똑같이 움직임)' }, { ok: false, text: '처음 보는 자료에서 실제 조정 2/12회' },
   { ok: false, text: '모의 수익 0.1% ≥ 같은 투자비율 기준 1.0%' }, { ok: false, text: '연구실 전체 시도 수 보정 실력 확률 36% (≥ 50%)' }, { ok: false, text: '모르는 새 조건' }] }] };
 test('실제 돈까지 어디쯤: 넘은 수와 남은 것, 모르는 조건은 원래 글, 근거 없으면 줄도 없음', () => {
-  assert.equal(realProgress(D), "조건 6개 중 1개 넘었어요(가장 가까운 '변동성 조절'). 남은 것: 운영 점검(가짜 돈 계좌가 계산대로 움직이는지) · 사고판 날 2/12번 · 그냥 들고 있기보다 나음(지금 0.1%, 넘을 값 1.0%) · 운이 아닐 확률 36%(50% 넘어야) · 모르는 새 조건");
+  assert.equal(realProgress(D), "조건 6개 중 1개 넘었어요(가장 앞선 연구실 시험 계좌 '변동성 조절'). 남은 것: 운영 점검 · 사고판 날 2번 → 12번 · 수익 0.1% → 1.0% 넘기 · 운이 아닐 확률 36% → 50% · 모르는 새 조건");
   assert.equal(realProgress(null), null);
   assert.equal(realProgress({ ...D, nearest: null }), null);
   assert.equal(realProgress({ ...D, verdict: 'ready' }), null);
@@ -92,10 +92,11 @@ test('화면: 금액은 이름 바로 옆, 같은 까닭은 한 번만, 뉴스 �
   ctx.d = { familyNow: [a, b], news: { at: NOW, failing: false, everyH: 1 } };
   const h = vm.runInContext('DATA=d;famGlance()', ctx);
   assert.match(h, /<b>본인<\/b><span class="num big">100,000원<\/span>/);
+  assert.match(h, /다음 거래일 아침에<br>KODEX 미국S&amp;P500 1주 사요/);
   assert.match(h, /남은 현금 <span class="num">74,000원/);
   assert.equal(h.split("과거 검증을 통과한").length - 1, 1);
   assert.match(h, /사실상 1종목/);
-  assert.match(vm.runInContext('newsLine()[0]', ctx), /^뉴스 제목: 12-24 10:00에 받음 · 지금은 1시간마다/);
+  assert.match(vm.runInContext('newsLine()[0]', ctx), /^뉴스 제목은 12월 24일 10:00에 받았어요\(지금은 1시간마다\)$/);
 });
 
 test('휴장일: 2027년 노동절·제헌절 대체공휴일은 쉬는 날', () => {

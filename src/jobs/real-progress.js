@@ -7,11 +7,11 @@ export function plainCheck(text) {
   const t = String(text);
   let m;
   if (/^과거 자료 검증/.test(t)) return '과거 검증';
-  if (/^운영 점검/.test(t)) return '운영 점검(가짜 돈 계좌가 계산대로 움직이는지)';
-  if ((m = /실제 조정 (\d+)\/(\d+)회/.exec(t))) return `사고판 날 ${m[1]}/${m[2]}번`;
-  if ((m = /^모의 수익 (\S+%) ≥ .*기준 (\S+%)/.exec(t))) return `그냥 들고 있기보다 나음(지금 ${m[1]}, 넘을 값 ${m[2]})`;
-  if ((m = /실력 확률 (\d+%) \(≥ (\d+%)\)/.exec(t))) return `운이 아닐 확률 ${m[1]}(${m[2]} 넘어야)`;
-  if ((m = /최대 낙폭 (\S+%) \(한도 (\S+%)\)/.exec(t))) return `손실 한도 안(지금 ${m[1]}, 한도 ${m[2]})`;
+  if (/^운영 점검/.test(t)) return '운영 점검';
+  if ((m = /실제 조정 (\d+)\/(\d+)회/.exec(t))) return `사고판 날 ${m[1]}번 → ${m[2]}번`;
+  if ((m = /^모의 수익 (\S+%) ≥ .*기준 (\S+%)/.exec(t))) return `수익 ${m[1]} → ${m[2]} 넘기`;
+  if ((m = /실력 확률 (\d+%) \(≥ (\d+%)\)/.exec(t))) return `운이 아닐 확률 ${m[1]} → ${m[2]}`;
+  if ((m = /최대 낙폭 (\S+%) \(한도 (\S+%)\)/.exec(t))) return `손실 폭 ${m[1]}(한도 ${m[2]})`;
   return t;
 }
 export function realProgress(d) {
@@ -19,5 +19,5 @@ export function realProgress(d) {
   const c = (d.candidates || []).find((x) => x.id === d.nearest.id);
   if (!c?.checks?.length) return null;
   const left = c.checks.filter((x) => !x.ok).map((x) => plainCheck(x.text));
-  return `조건 ${c.checks.length}개 중 ${c.checks.length - left.length}개 넘었어요(가장 가까운 '${plainStrategy(c.name)}'). 남은 것: ${left.join(' · ')}`;
+  return `조건 ${c.checks.length}개 중 ${c.checks.length - left.length}개 넘었어요(가장 앞선 연구실 시험 계좌 '${plainStrategy(c.name)}'). 남은 것: ${left.join(' · ')}`;
 }

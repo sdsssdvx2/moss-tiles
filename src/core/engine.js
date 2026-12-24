@@ -119,7 +119,7 @@ function mark(state, t, feed, opts) {
   state.peak = Math.max(state.peak, state.equity);
   if (opts.benchSym && state.lastPx[opts.benchSym]) {
     if (state.benchStart == null) state.benchStart = state.lastPx[opts.benchSym];
-    state.bench = state.initialCash * (state.lastPx[opts.benchSym] / state.benchStart);
+    state.bench = state.initialCash * (state.lastPx[opts.benchSym] / state.benchStart) * (state.benchDist || 1);
   }
   return inv;
 }
@@ -148,7 +148,7 @@ export function stepBar(state, t, feed, opts) {
   const wk = Math.floor((t / DAY + 3) / 7); // weeks starting Monday
   if (wk !== state.weekKey) { state.weekKey = wk; state.weekStartEquity = state.equity; }
 
-  if (opts.dist) payDist(state, state.lastT, t, opts.dist, events, symName); // ETF 분배금(국내 모의 장부만, core/dist.js)
+  if (opts.dist) payDist(state, state.lastT, t, opts.dist, events, symName, opts.benchSym); // ETF 분배금(국내 모의 장부만, core/dist.js)
   fillOrders(state, t, feed, opts, fills, events);
   if (opts.dist) noteHoldings(state, t);
   const invested = mark(state, t, feed, opts);
