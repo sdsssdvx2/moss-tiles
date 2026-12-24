@@ -143,6 +143,7 @@ export const FEEDS = [
         catch (e) { errors.push(`google:${String(e?.message || e).slice(0, 20)}`); }
       }
       if (errors.length === this.sources.length + this.queries.length) throw new Error(`NEWS_ALL_FAILED ${errors.join(',')}`.slice(0, 120));
+      if (errors.length) items.partial = errors.join(',').slice(0, 160);
       return items;
     },
   },
@@ -182,6 +183,7 @@ export const FEEDS = [
         } catch (e) { errors.push(`fx:${String(e?.message || e).slice(0, 12)}`); }
       }
       if (!items.length) throw new Error(`MACRO_ALL_FAILED ${errors.join(',')}`.slice(0, 120));
+      if (errors.length) items.partial = errors.join(',').slice(0, 160);
       return items;
     },
   },
