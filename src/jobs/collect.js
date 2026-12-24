@@ -235,7 +235,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   if (env.KRX_AUTH_KEY && krxOpenApiEnded(env, now)) notifyOnce(`${String(env.KRX_OPENAPI_END || KRX_OPENAPI_END)}로 서비스가 끝나서`);
 
   if (officialOn) {
-    const minCur = Math.min(...core.map((c) => cur[c] || 0)); // 후보 종목이 늦어도 공식 API 날짜는 기존 종목 기준
+    const minCur = Math.min(...core.filter(officialCovers).map((c) => cur[c] || 0)); // 후보 종목이 늦어도 공식 API 날짜는 기존 종목 기준(포털로 받는 주식이 늦어도 ETF 날짜는 안 묶임)
     const D = minCur ? nextKrxBusinessDay(minCur) : target;
     const tryKey = `krx:try:${D}`;
     // ETF 공식 실패 셈: 자료가 나왔어야 할 때(D+1 08시 뒤)만, 같은 날 재시도는 한 번으로. 대체 길이 없으면 끄지 않음(레드팀 ②).
