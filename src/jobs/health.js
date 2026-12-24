@@ -39,10 +39,10 @@ export function healthReport(kv, healthRows, now) {
     const lag = krxLag(Math.min(...late.map((x) => kv['krx:cur']?.[x] || 0)) || null, kv['ready:krx:1d']);
     if (lag == null || lag >= 2) problems.push(`candidate:lag:${s.id}:${lag ?? 'none'}`);
   }
-  // 공식 API가 끝난 뒤 주식(공공데이터포털)은 하루 늦는 것이 보통 → 3거래일 넘게 서 있으면 보고
+  // 공식 API가 끝난 뒤 주식(공공데이터포털)은 하루 늦는 것이 보통이고, 거래정지·포털 장애 때 이틀까지 더 기다림 → 4거래일 넘게 서 있으면 보고
   const st = Object.keys(KRX_STOCKS).map((x) => kv['krx:cur']?.[x]).filter(Boolean);
   const stLag = st.length && kv['ready:krx:1d'] ? krxLag(Math.min(...st), kv['ready:krx:1d']) : 0;
-  if (stLag == null || stLag >= 3) problems.push(`candidate:lag:krx_stock:${stLag ?? 'none'}`);
+  if (stLag == null || stLag >= 4) problems.push(`candidate:lag:krx_stock:${stLag ?? 'none'}`);
   const c1d = kv['ready:crypto:1d'];
   const crypto1dLagDays = c1d ? Math.round((latestFinalCryptoDay(now) - c1d) / DAY) : null;
   if (crypto1dLagDays == null || crypto1dLagDays >= 2) problems.push(`crypto1d:lag:${crypto1dLagDays ?? 'none'}`);
@@ -55,7 +55,7 @@ export function healthReport(kv, healthRows, now) {
     .filter((r) => r.last_err && r.last_err > (r.last_ok || 0) && now - r.last_err < DAY)
     .map((r) => r.source);
   // a failing optional feed (news, fear&greed) is shown but is not a stall by itself
-  for (const s of failingSources) if (/^(upbit:1[dh]|krx:|naver)/.test(s)) problems.push(`source:${s}`);
+  for (const s of failingSources) if (/^(upbit:1[dh]|krx:|naver|datagokr$)/.test(s)) problems.push(`source:${s}`);
   // 2026-12-13 (#F-025): AI가 계속 실패하면 장부는 안전 쪽(새 매수 0.5배·보류)으로 조용히 돌기만 함 → 여기서 보고.
   // 첫 성공(ai:okAt) 전에는 판정하지 않음(배포 직후 거짓 경보 방지).
   const aiOkAt = kv['ai:okAt'] || null;

@@ -192,7 +192,7 @@ const hasFallback = (env) => allowNaver(env) || !!env.DATA_GO_KR_KEY;
 export function krxSwitchText(env, why) {
   if (!hasFallback(env)) return `⚠️ 국내 시세가 멈췄어요: 한국거래소 공식 자료가 ${why} 대신 받을 곳이 꺼져 있어요(설정 ALLOW_UNOFFICIAL_NAVER). 가짜 돈 장부의 국내 종목은 새 가격 없이 멈춰 있어요.`;
   const where = allowNaver(env) ? '네이버 공개 차트' : '공공데이터포털';
-  return `📡 국내 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${where}에서 받아요. 따로 하실 일은 없고, 가짜 돈 장부와 주간 연구는 평소처럼 돌아요. ${env.DATA_GO_KR_KEY ? '연구용 자료(ETF 가격과 실제 가치의 차이)는 공공데이터포털에서 하루 늦게 이어 받아요.' : '연구용 자료 하나(ETF 가격과 실제 가치의 차이)만 쉬어요.'}`;
+  return `📡 국내 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${where}에서 받아요. 따로 하실 일은 없고, 가짜 돈 장부와 주간 연구는 평소처럼 돌아요. ${env.DATA_GO_KR_KEY ? '개별 주식 종가와 연구용 자료(ETF 가격과 실제 가치의 차이)는 공공데이터포털에서 하루 늦게 이어 받아요.' : '연구용 자료 하나(ETF 가격과 실제 가치의 차이)만 쉬어요.'}`;
 }
 
 /**
@@ -211,11 +211,15 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   // 종목이 기다리는 날 = 마지막으로 모은 날의 다음 영업일(달력이 놓친 휴장일에 걸려도 하루만 기다림, #F-026 레드팀 ③)
   const dueDay = (c) => (cur[c] ? Math.min(target, nextKrxBusinessDay(cur[c])) : target);
   // 2026-12-24 (#F-038): 네이버의 주식 종가는 시간외·대체거래소까지 끝난 값이라 공식 종가와 거의 늘 다르다(ETF는 같음).
-  // 공식 길이 끊겼고 공공데이터포털 키가 있으면 주식은 그쪽 공식 종가(다음 영업일 13시 뒤)로 받고, 그날 18시까지 안 오면 네이버.
+  // 공식 길이 끊겼고 공공데이터포털 키가 있으면 주식은 그쪽 공식 종가(다음 영업일 13시 뒤)로 받고, 그다음 영업일 18시까지 안 오면 네이버.
   // 그동안 주식을 안 쓰는 장부는 기다리지 않는다(주식을 쓰는 장부는 paper.js readyFor가 종목 커서로 묶음).
-  const portal = (c) => !krxMeta[c].etf && !!env.DATA_GO_KR_KEY && !officialCovers(c);
+  const stk = (c) => !krxMeta[c].etf && !!env.DATA_GO_KR_KEY;
+  const portal = (c) => stk(c) && !officialCovers(c);
   const portalAt = (c, h) => kstAt(nextKrxBusinessDay(dueDay(c)), h);
-  const late = (c) => now > (portal(c) ? portalAt(c, 18) : kstAt(dueDay(c) + DAY, 15));
+  // 공식이 끊긴 뒤 ETF의 '늦음'은 포털에도 그날이 올라왔을 때(다음 영업일 18시)부터: 달력으로 하루만 기다리면 금요일 저녁
+  // 네이버가 안 될 때 토요일 15시에 봉 없이 넘어가, 장부가 금요일을 영영 건너뛰었다(2026-12-24 레드팀).
+  const late = (c) => now > (portal(c) ? kstAt(nextKrxBusinessDay(nextKrxBusinessDay(dueDay(c))), 18)
+    : !officialCovers(c) && env.DATA_GO_KR_KEY ? portalAt(c, 18) : kstAt(dueDay(c) + DAY, 15));
   const fallbackDue = (c) => (cur[c] || 0) < target && !inBackoff(kv, 'krxfb', c, now) && (portal(c) ? now >= portalAt(c, 13) : !officialCovers(c) || late(c));
   // 기존 종목이 다 모였으면 끝. 단, 후보용 새 ETF가 아직 대체 수집 차례면 그것만 계속(실패 종목은 30분 쉼)
   if ((kv['ready:krx:1d'] || 0) >= target && !codes.some((c) => (!core.includes(c) || portal(c)) && fallbackDue(c))) return false;
@@ -290,7 +294,8 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   }
 
   // Per-symbol fallbacks for anything the official path did not cover (or no key).
-  const fallback = codes.filter(fallbackDue);
+  const fallback = codes.filter(fallbackDue)
+    .sort((a, b) => portal(a) - portal(b) || (portal(a) ? (cur[a] || 0) - (cur[b] || 0) : 0)); // 포털 주식은 맨 뒤(막혔을 때 ETF가 안 밀리게), 그중 늦은 종목부터(계속 막히면 끝의 몇 개가 굶지 않게)
   for (const c of fallback.slice(0, perTick)) {
     let src = allowNaver(env) ? 'naver' : 'datagokr';
     try {
@@ -309,7 +314,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       } else if (env.DATA_GO_KR_KEY) {
         bars = await viaDataGoKr();
       } else break;
-      const upTo = portal(c) && src === 'naver' ? dueDay(c) : target; // 포털이 하루 막혔다고 다음 날 주식까지 네이버 값으로 받지는 않음
+      const upTo = stk(c) && src === 'naver' ? dueDay(c) : target; // 주식을 네이버로 받을 때는 늦은 그날 것만(오늘 것은 시간외가 안 끝난 값)
       bars = bars.filter((b) => b.t <= upTo);
       // 이미 있는 봉은 덮지 않는다: 네이버는 분배락 때 옛 값을 낮춰 고치므로, 덮으면 이미 그 값으로 사고판 장부의 재생이 어긋난다
       await store(env, kv, 'krx', '1d', c, bars, src, [], { keep: true });
@@ -317,8 +322,8 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       await healthOk(env.DB, srcFor(src, c));
       // 그날 봉이 아직 없으면 '모았음'으로 치지 않고 30분 뒤 다시(레드팀 ①). 늦을 대로 늦었으면(진짜 휴장) 넘어감.
       const last = Math.max(0, ...bars.map((b) => b.t));
-      if (portal(c) && last > (cur[c] || 0) && last < target) cur[c] = last; // 공식 종가는 하루 늦게 오므로 온 날까지만 나아감
-      else if (portal(c) && last < target && late(c)) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
+      if (stk(c) && last > (cur[c] || 0) && last < target) cur[c] = last; // 공식 종가는 하루 늦게 오므로 온 날까지만 나아감
+      else if (stk(c) && last < target && late(c)) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
       else if (last === target || late(c)) cur[c] = target;
       else { kv[failKey('krxfb', c)] = now + 30 * 60; extraStmts.push(kvSetStmt(env.DB, failKey('krxfb', c), kv[failKey('krxfb', c)])); }
     } catch (e) {

@@ -64,14 +64,21 @@ test('끝난 뒤: ETF는 그날 저녁 네이버, 주식은 다음 영업일 13�
   assert.equal(f.naver.some((x) => x in KRX_STOCKS), false);
 });
 
-test('포털이 안 되면 그날 18시 뒤 주식도 네이버로(멈추지 않음)', async () => {
+test('포털이 이틀 안 되면 그날 것만 네이버로(멈추지 않음), 고장으로 보고', async () => {
   const DB = await seeded(), f = server({ portalOk: false }), env = { DB, KRX_AUTH_KEY: 'x', DATA_GO_KR_KEY: 'k' };
   await run(env, kstAt(D, 16, 45), f);
   await run(env, kstAt(D2, 13, 5), f);
   assert.equal(row(DB, S, D), undefined);
-  const kv = await run(env, kstAt(D2, 18, 5), f, 14);
+  await run(env, kstAt(D2, 18, 5), f, 14);
+  assert.equal(row(DB, S, D), undefined, '하루는 더 기다림');
+  const D3 = D2 + 86400;
+  const kv = await run(env, kstAt(D3, 18, 5), f, 20);
   assert.deepEqual({ ...row(DB, S, D) }, { c: 101, src: 'naver' });
+  assert.ok(Object.keys(KRX_STOCKS).every((c) => kv['krx:cur'][c] === D), '맨 끝 종목도 굶지 않음');
   assert.equal(row(DB, S, D2), undefined);
+  const h = DB.raw.prepare("SELECT source, last_ok, last_err FROM data_health WHERE source = 'datagokr'").all().map((r) => ({ ...r, last_err: kstAt(D3, 18, 20) })); // 기록 시각은 실제 시계라 시험 날짜로 맞춤
+  assert.equal(h.length, 1);
+  assert.ok(healthReport(kv, h, kstAt(D3, 18, 30)).problems.includes('source:datagokr'));
   assert.equal(readyFor(byId['krx_trend_v1'], kv), D);
 });
 
@@ -80,4 +87,16 @@ test('포털 키가 없으면 주식도 예전처럼 그날 저녁 네이버', a
   assert.equal(kv['ready:krx:1d'], D);
   assert.equal(readyFor(byId['krx_trend_v1'], kv), D);
   assert.equal(Object.keys(KRX_STOCKS).every((c) => !krxMeta[c].etf && row(DB, c, D)?.src === 'naver'), true);
+});
+
+test('금요일 저녁부터 네이버가 안 되면 월요일에 채울 때까지 기다림(봉 없이 넘어가지 않음)', async () => {
+  const DB = await seeded(), env = { DB, KRX_AUTH_KEY: 'x', DATA_GO_KR_KEY: 'k' }, f = server();
+  const down = Object.assign(async (url) => (new URL(url).hostname.includes('naver') ? new Response('x', { status: 503 }) : f(url)), {});
+  await run(env, kstAt(D, 16, 45), down);
+  let kv = await run(env, kstAt(D + 86400, 15, 10), down, 12); // 토요일
+  assert.equal(kv['ready:krx:1d'], P);
+  f.portalUpTo = D; f.day = D2;
+  kv = await run(env, kstAt(D2, 13, 5), down, 12);
+  assert.equal(row(DB, E, D).src, 'datagokr');
+  assert.equal(kv['ready:krx:1d'], D);
 });
