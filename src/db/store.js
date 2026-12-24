@@ -11,8 +11,9 @@ export async function kvAll(db) {
 export const kvSetStmt = (db, k, v) => db.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').bind(k, JSON.stringify(v), nowSec());
 export const kvSet = (db, k, v) => kvSetStmt(db, k, v).run();
 
-export function candleStmts(db, market, tf, sym, bars, src) {
-  const st = db.prepare('INSERT INTO candles (market, tf, sym, t, o, h, l, c, v, src) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(market, tf, sym, t) DO UPDATE SET o=excluded.o, h=excluded.h, l=excluded.l, c=excluded.c, v=excluded.v, src=excluded.src');
+/** keep = 이미 있는 봉은 그대로 둔다(빈 날만 채움). */
+export function candleStmts(db, market, tf, sym, bars, src, { keep = false } = {}) {
+  const st = db.prepare(`INSERT INTO candles (market, tf, sym, t, o, h, l, c, v, src) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(market, tf, sym, t) DO ${keep ? 'NOTHING' : 'UPDATE SET o=excluded.o, h=excluded.h, l=excluded.l, c=excluded.c, v=excluded.v, src=excluded.src'}`);
   return bars.map((b) => st.bind(market, tf, sym, b.t, b.o, b.h, b.l, b.c, b.v, src));
 }
 
