@@ -12,7 +12,7 @@ import { LedgerError, diffLedgers, headOf, loadLedger, nextPart, readLedger, rep
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WRANGLER = 'wrangler@4.152.0'; // deploy.yml과 같은 판
 const DB_NAME = 'family-invest-paper-v2-db';
-const DAY_WRITES = 80_000; // 무료 하루 10만 줄 가운데. 나머지는 같은 계정의 다른 DB 몫
+const DAY_WRITES = 60_000; // 무료 하루 10만 줄 가운데. 같은 계정의 다른 DB와 봇이 평소 하루 약 2만 6천 줄을 쓴다(2026-12-24 잼)
 const HELP = `가상 장부를 파일로 내보내고 빈 DB에 되살립니다. (가짜 돈 장부 전용)
 
   node tools/ledger.mjs export  --remote            운영 D1 → 파일 (읽기만)
