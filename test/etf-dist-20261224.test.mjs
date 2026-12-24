@@ -129,3 +129,12 @@ test('출처의 칸 이름이 바뀌면 조용히 넘기지 않고 오류로 남
   const h = DB.raw.prepare("SELECT * FROM data_health WHERE source='dist:etfro'").get();
   assert.match(h.err, /ETFRO_SHAPE/);
 });
+
+test('지급일 오타: 연도가 틀린 줄은 안 쓰고, 한 달 틀린 줄은 출처가 고치면 따라감', () => {
+  const R = dayT('20270210');
+  assert.equal(mergeDist([], S, [row('20270215', '20280217', 100), row('20270115', '20270119', 90)], R).items.some((x) => x.rec === dayT('20270215')), false);
+  assert.equal(mergeDist([], S, [row('20270215', '20270210', 100)], R).items.length, 0);
+  const a = mergeDist([], S, [row('20270215', '20270315', 100)], R).items;
+  assert.equal(a[0].pay, dayT('20270315'));
+  assert.equal(mergeDist(a, S, [row('20270215', '20270217', 100)], R + DAY).items[0].pay, dayT('20270217'));
+});

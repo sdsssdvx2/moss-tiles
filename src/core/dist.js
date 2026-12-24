@@ -19,8 +19,8 @@ export function distNet(qty, amt) {
 const isYmd = (s) => /^20\d{6}$/.test(String(s));
 const lastOpen = (t) => (isKrxBusinessDay(t) ? t : prevKrxBusinessDay(t));
 const SAME = 10 * DAY; // 분배는 잦아야 한 달에 한 번 → 기준일이 이보다 가까우면 같은 분배금(기준일이 정정된 것)
-/** 출처 한 줄이 쓸 만한 모양인가(터무니없는 값은 안 씀). */
-export const distRowOk = (r) => isYmd(r?.payment_ymd) && isYmd(r?.actual_ymd) && Number(r?.distribution) > 0 && Number(r?.distribute_rt_pct) < 20;
+/** 출처 한 줄이 쓸 만한 모양인가(터무니없는 값, 기준일보다 앞서거나 60일 넘게 뒤인 지급일은 안 씀. 실제로는 2~7일 뒤). */
+export const distRowOk = (r) => isYmd(r?.payment_ymd) && isYmd(r?.actual_ymd) && dayT(r.actual_ymd) >= dayT(r.payment_ymd) && dayT(r.actual_ymd) - dayT(r.payment_ymd) <= 60 * DAY && Number(r?.distribution) > 0 && Number(r?.distribute_rt_pct) < 20;
 /**
  * 받은 자료(ETFro JSON의 distributions.recent)를 장부 기록에 합친다. 새 목록과 바뀌었는지를 돌려준다.
  * ready = 지금 준비된 마지막 국내 봉. 지급 봉은 늘 ready보다 뒤라서 이미 지난 봉의 장부는 바뀌지 않는다.
@@ -36,8 +36,7 @@ export function mergeDist(items, sym, recent, ready) {
   for (const r of good) {
     const rec = dayT(r.payment_ymd), pay = dayT(r.actual_ymd), ex = prevKrxBusinessDay(lastOpen(rec));
     if (ex < DIST_FROM || pay < ex || [...paid, ...next].some((x) => Math.abs(x.rec - rec) < SAME)) continue;
-    const was = open.find((x) => x.rec === rec);
-    next.push({ sym, rec, ex, pay: Math.max(pay, was && was.pay > pay ? was.pay : 0, ready + DAY), amt: Number(r.distribution) });
+    next.push({ sym, rec, ex, pay: Math.max(pay, ready + DAY), amt: Number(r.distribution) });
   }
   next.sort((a, b) => a.rec - b.rec);
   const changed = JSON.stringify(next) !== JSON.stringify(open);
