@@ -9,7 +9,7 @@ import { cryptoUniverse } from './collect.js';
 import { aiConfigured } from './ai.js';
 import { guardFor } from './market-signals.js';
 import { kstAt } from '../core/calendar.js';
-import { INITIAL_CASH, krxMeta, RULES_20261118_FROM, RULES_20270104_FROM, CANDIDATE_ETFS } from '../config.js';
+import { INITIAL_CASH, krxMeta, RULES_20261118_FROM, RULES_20270104_FROM, CANDIDATE_ETFS, KRX_STOCKS } from '../config.js';
 import { mergeCosts } from '../core/costs.js';
 
 export function universeFor(strategy, kv) {
@@ -49,9 +49,10 @@ export async function signalsFor(env, strategy, from, toT) {
 export function readyFor(s, kv, run = null) {
   const ready = kv[`ready:${s.market}:${s.timeframe}`];
   if (!ready || s.market !== 'krx') return ready;
-  const late = ((s.readyUniverse ? s.readyUniverse(run) : s.universe) || []).filter((x) => x in CANDIDATE_ETFS);
+  const uni = (s.readyUniverse ? s.readyUniverse(run) : s.universe) || [];
+  const late = uni.filter((x) => x in CANDIDATE_ETFS || (x in KRX_STOCKS && kv['krx:cur']?.[x])); // 주식도: 공식 API가 끝난 뒤에는 하루 늦게 온다(그 전에는 늘 ready와 같음)
   if (!late.length) return ready;
-  if (late.some((x) => !kv[`bf:krx:${x}`])) return null; // 깊은 과거 시세를 채우기 전에는 시작하지 않음(나중에 채워져 재생이 달라지지 않게)
+  if (late.some((x) => x in CANDIDATE_ETFS && !kv[`bf:krx:${x}`])) return null; // 깊은 과거 시세를 채우기 전에는 시작하지 않음(나중에 채워져 재생이 달라지지 않게)
   const cur = kv['krx:cur'] || {};
   return Math.min(ready, ...late.map((x) => cur[x] || 0)) || null;
 }

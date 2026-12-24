@@ -3,7 +3,7 @@
 import { DAY, HOUR, latestFinalKrxDay, latestFinalCryptoDay, latestFinalHour, isKrxBusinessDay } from '../core/calendar.js';
 import { kvSetStmt } from '../db/store.js';
 import { candidateStrategies } from '../strategies/candidates.js';
-import { CANDIDATE_ETFS } from '../config.js';
+import { CANDIDATE_ETFS, KRX_STOCKS } from '../config.js';
 
 export const HEALTH_KEYS = ['tick:last', 'tick:lastErr', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'lc:at', 'lc:fullAt', 'lc:fullTry', 'candidates:released', 'krx:cur', 'ai:at', 'ai:okAt'];
 const FULL_STALE = 12 * HOUR; // full pass is due every 6h
@@ -39,6 +39,10 @@ export function healthReport(kv, healthRows, now) {
     const lag = krxLag(Math.min(...late.map((x) => kv['krx:cur']?.[x] || 0)) || null, kv['ready:krx:1d']);
     if (lag == null || lag >= 2) problems.push(`candidate:lag:${s.id}:${lag ?? 'none'}`);
   }
+  // 공식 API가 끝난 뒤 주식(공공데이터포털)은 하루 늦는 것이 보통 → 3거래일 넘게 서 있으면 보고
+  const st = Object.keys(KRX_STOCKS).map((x) => kv['krx:cur']?.[x]).filter(Boolean);
+  const stLag = st.length && kv['ready:krx:1d'] ? krxLag(Math.min(...st), kv['ready:krx:1d']) : 0;
+  if (stLag == null || stLag >= 3) problems.push(`candidate:lag:krx_stock:${stLag ?? 'none'}`);
   const c1d = kv['ready:crypto:1d'];
   const crypto1dLagDays = c1d ? Math.round((latestFinalCryptoDay(now) - c1d) / DAY) : null;
   if (crypto1dLagDays == null || crypto1dLagDays >= 2) problems.push(`crypto1d:lag:${crypto1dLagDays ?? 'none'}`);

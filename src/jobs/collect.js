@@ -64,11 +64,11 @@ async function jumpEvents(env, kv, sym, bars, src) {
 }
 
 /** Write bars + updated coverage atomically (one D1 batch = one query). */
-async function store(env, kv, market, tf, sym, bars, src, extra = []) {
+async function store(env, kv, market, tf, sym, bars, src, extra = [], { keep = false } = {}) {
   const cov = kv[covKey(market, tf)] || (kv[covKey(market, tf)] = {});
   mergeCov(cov, sym, bars);
   if (market === 'krx' && tf === '1d') { try { extra = [...extra, ...(await jumpEvents(env, kv, sym, bars, src))]; } catch (_) {} }
-  const stmts = [...candleStmts(env.DB, market, tf, sym, bars, src), kvSetStmt(env.DB, covKey(market, tf), cov), ...extra];
+  const stmts = [...candleStmts(env.DB, market, tf, sym, bars, src, { keep }), kvSetStmt(env.DB, covKey(market, tf), cov), ...extra];
   for (let i = 0; i < stmts.length; i += 500) await env.DB.batch(stmts.slice(i, i + 500));
 }
 
@@ -210,10 +210,15 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   const officialCovers = (c) => krxOfficialOn(env, kv, now) && (krxMeta[c].etf || !(kv['krx:stock:off'] > now)); // 틱 안에서 꺼지면 바로 대체
   // 종목이 기다리는 날 = 마지막으로 모은 날의 다음 영업일(달력이 놓친 휴장일에 걸려도 하루만 기다림, #F-026 레드팀 ③)
   const dueDay = (c) => (cur[c] ? Math.min(target, nextKrxBusinessDay(cur[c])) : target);
-  const late = (c) => now > kstAt(dueDay(c) + DAY, 15);
-  const fallbackDue = (c) => (cur[c] || 0) < target && !inBackoff(kv, 'krxfb', c, now) && (!officialCovers(c) || late(c));
+  // 2026-12-24 (#F-038): 네이버의 주식 종가는 시간외·대체거래소까지 끝난 값이라 공식 종가와 거의 늘 다르다(ETF는 같음).
+  // 공식 길이 끊겼고 공공데이터포털 키가 있으면 주식은 그쪽 공식 종가(다음 영업일 13시 뒤)로 받고, 그날 18시까지 안 오면 네이버.
+  // 그동안 주식을 안 쓰는 장부는 기다리지 않는다(주식을 쓰는 장부는 paper.js readyFor가 종목 커서로 묶음).
+  const portal = (c) => !krxMeta[c].etf && !!env.DATA_GO_KR_KEY && !officialCovers(c);
+  const portalAt = (c, h) => kstAt(nextKrxBusinessDay(dueDay(c)), h);
+  const late = (c) => now > (portal(c) ? portalAt(c, 18) : kstAt(dueDay(c) + DAY, 15));
+  const fallbackDue = (c) => (cur[c] || 0) < target && !inBackoff(kv, 'krxfb', c, now) && (portal(c) ? now >= portalAt(c, 13) : !officialCovers(c) || late(c));
   // 기존 종목이 다 모였으면 끝. 단, 후보용 새 ETF가 아직 대체 수집 차례면 그것만 계속(실패 종목은 30분 쉼)
-  if ((kv['ready:krx:1d'] || 0) >= target && !codes.some((c) => !core.includes(c) && fallbackDue(c))) return false;
+  if ((kv['ready:krx:1d'] || 0) >= target && !codes.some((c) => (!core.includes(c) || portal(c)) && fallbackDue(c))) return false;
   const cov = kv['cov:krx:1d'] || {};
   let did = false;
   const extraStmts = [];
@@ -292,7 +297,9 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       let bars;
       // #F-026: 네이버 먼저(그날 16:40부터 있음). data.go.kr(다음 영업일 13시 뒤)은 네이버가 꺼졌거나 실패할 때만.
       const viaDataGoKr = () => fetchDataGoKrHistory(fetcher, env.DATA_GO_KR_KEY, c, krxMeta[c].etf, Math.max((cov[c]?.max || target - 40 * DAY) - 5 * DAY, target - 60 * DAY), target);
-      if (allowNaver(env)) {
+      if (portal(c) && !(late(c) && allowNaver(env))) {
+        src = 'datagokr'; bars = await viaDataGoKr();
+      } else if (allowNaver(env)) {
         const count = cov[c] ? Math.min(60, Math.ceil((target - cov[c].max) / DAY) + 3) : 400;
         try { bars = await fetchNaverDaily(fetcher, c, count); } catch (e) {
           if (!env.DATA_GO_KR_KEY) throw e;
@@ -302,12 +309,17 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       } else if (env.DATA_GO_KR_KEY) {
         bars = await viaDataGoKr();
       } else break;
-      bars = bars.filter((b) => b.t <= target);
-      await store(env, kv, 'krx', '1d', c, bars, src);
+      const upTo = portal(c) && src === 'naver' ? dueDay(c) : target; // 포털이 하루 막혔다고 다음 날 주식까지 네이버 값으로 받지는 않음
+      bars = bars.filter((b) => b.t <= upTo);
+      // 이미 있는 봉은 덮지 않는다: 네이버는 분배락 때 옛 값을 낮춰 고치므로, 덮으면 이미 그 값으로 사고판 장부의 재생이 어긋난다
+      await store(env, kv, 'krx', '1d', c, bars, src, [], { keep: true });
       did = true;
       await healthOk(env.DB, srcFor(src, c));
       // 그날 봉이 아직 없으면 '모았음'으로 치지 않고 30분 뒤 다시(레드팀 ①). 늦을 대로 늦었으면(진짜 휴장) 넘어감.
-      if (bars.some((b) => b.t === target) || late(c)) cur[c] = target;
+      const last = Math.max(0, ...bars.map((b) => b.t));
+      if (portal(c) && last > (cur[c] || 0) && last < target) cur[c] = last; // 공식 종가는 하루 늦게 오므로 온 날까지만 나아감
+      else if (portal(c) && last < target && late(c)) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
+      else if (last === target || late(c)) cur[c] = target;
       else { kv[failKey('krxfb', c)] = now + 30 * 60; extraStmts.push(kvSetStmt(env.DB, failKey('krxfb', c), kv[failKey('krxfb', c)])); }
     } catch (e) {
       await healthErr(env.DB, srcFor(src, c), e);
@@ -317,7 +329,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   }
   kv['krx:cur'] = cur;
   extraStmts.push(kvSetStmt(env.DB, 'krx:cur', cur));
-  const allChecked = core.every((c) => (cur[c] || 0) >= target); // 후보 종목 수집 실패가 기존 장부를 멈추지 않게
+  const allChecked = core.every((c) => (cur[c] || 0) >= target || portal(c)); // 후보 종목 수집 실패가 기존 장부를 멈추지 않게
   if (allChecked) { kv['ready:krx:1d'] = target; extraStmts.push(kvSetStmt(env.DB, 'ready:krx:1d', target)); }
   await env.DB.batch(extraStmts);
   return did;
