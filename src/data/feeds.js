@@ -103,6 +103,21 @@ export function macroItem(m, bars) {
   return { sym: '*world', t: Math.floor(last.t / DAY) * DAY, type: 'macro', payload: { id: m.id, title: `${m.ko} ${val}${m.unit} (한 달 ${chgKo})`, en: `${m.en} ${valEn}${m.unit === '%' ? '%' : ''} (1-month change ${chgKo.replace('%p', ' pts')})`, value: Math.round(last.c * 10000) / 10000, chg: Math.round(chg * 10000) / 10000 } };
 }
 
+const pct = (x, d) => `${x >= 0 ? '+' : ''}${x.toFixed(d)}`;
+/** 시가총액·점유율이 말이 되는 값일 때만. */
+function okCap({ cap, dom, chg }) {
+  const g = { cap: Number(cap), dom: Number(dom), chg: Number(chg) };
+  if (!(g.cap > 0) || !(g.dom > 0 && g.dom < 100) || !Number.isFinite(g.chg)) throw new Error('EMPTY');
+  return g;
+}
+/** 날짜 순 하루 값들. 여드레치가 안 되거나 마지막 날이 나흘 넘게 묵었으면 안 씀(날짜를 모르면 묵었는지 볼 수 없어 그대로 둠). */
+export function freshDays(rows, now) {
+  const v = rows.filter((x) => x.y > 0);
+  if (v.length < 8) throw new Error('EMPTY');
+  if (now - v[v.length - 1].t > 4 * DAY) throw new Error('STALE');
+  return v;
+}
+
 export const DART_UA = 'family-invest-paper/1.0';
 export const FEEDS = [
   {
@@ -171,29 +186,34 @@ export const FEEDS = [
     },
   },
   {
-    // 코인 시장 전체·온체인(무료·키 없음): 코인게코 전체 시가총액·비트코인 점유율, blockchain.info 활성 주소 수.
+    // 코인 시장 전체·온체인(무료·키 없음): 전체 시가총액·비트코인 점유율 = 코인게코(Cloudflare에서는 늘 403) → 코인파프리카,
+    // 활성 주소 수 = Coin Metrics 커뮤니티(CC BY-NC 4.0) → blockchain.info.
+    // 2026-12-24: blockchain.info가 12-08에 멈췄는데 날마다 오늘 값으로 적고 있었다 → 자료의 실제 날짜로 적고, 나흘 넘게 묵었으면 안 씀.
     id: 'crypto_global', name: '코인 시장 전체·온체인(시가총액·비트코인 점유율·활성 주소)', every: 12 * HOUR, needs: null,
     async fetch(fetcher, env, now) {
       const items = [], errors = [];
       const day = Math.floor(now / DAY) * DAY;
-      try {
-        const res = await fetcher('https://api.coingecko.com/api/v3/global', { headers: { accept: 'application/json' } });
-        if (!res.ok) throw new Error(String(res.status));
-        const d = (await res.json())?.data;
-        const cap = Number(d?.total_market_cap?.usd), dom = Number(d?.market_cap_percentage?.btc), chg = Number(d?.market_cap_change_percentage_24h_usd);
-        if (!(cap > 0)) throw new Error('EMPTY');
-        items.push({ sym: '*crypto', t: day, type: 'onchain', payload: { id: 'cg_global', title: `코인 전체 시가총액 ${(cap / 1e12).toFixed(2)}조 달러 (24시간 ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%), 비트코인 점유율 ${dom.toFixed(1)}%`, en: `Total crypto market cap $${(cap / 1e12).toFixed(2)}T (24h ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%), BTC dominance ${dom.toFixed(1)}%`, value: cap, dominance: dom } });
-      } catch (e) { errors.push(`coingecko:${String(e?.message || e).slice(0, 12)}`); }
-      try {
-        const res = await fetcher('https://api.blockchain.info/charts/n-unique-addresses?timespan=40days&format=json');
-        if (!res.ok) throw new Error(String(res.status));
-        const v = ((await res.json())?.values || []).filter((x) => x.y > 0);
-        if (v.length < 8) throw new Error('EMPTY');
-        const avg = (a) => a.reduce((x, y) => x + y.y, 0) / a.length;
-        const last7 = avg(v.slice(-7)), prev = avg(v.slice(0, Math.max(1, v.length - 7)));
-        const chg = prev > 0 ? last7 / prev - 1 : 0;
-        items.push({ sym: 'KRW-BTC', t: day, type: 'onchain', payload: { id: 'btc_active_addr', title: `비트코인 하루 활성 주소 ${Math.round(last7 / 1000)}천 개(7일 평균, 이전 한 달 대비 ${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(0)}%)`, en: `Bitcoin daily active addresses ${Math.round(last7 / 1000)}k (7d avg, ${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(0)}% vs prior month)`, value: last7, chg } });
-      } catch (e) { errors.push(`blockchain:${String(e?.message || e).slice(0, 12)}`); }
+      const getJson = async (url) => { const res = await fetcher(url, { headers: { accept: 'application/json' } }); if (!res.ok) throw new Error(String(res.status)); return res.json(); };
+      const first = async (list) => { // 앞의 것이 안 되면 다음 것
+        for (const [name, get] of list) try { return await get(); } catch (e) { errors.push(`${name}:${String(e?.message || e).slice(0, 12)}`); }
+        return null;
+      };
+      const g = await first([
+        ['coingecko', async () => { const d = (await getJson('https://api.coingecko.com/api/v3/global'))?.data; return okCap({ cap: d?.total_market_cap?.usd, dom: d?.market_cap_percentage?.btc, chg: d?.market_cap_change_percentage_24h_usd }); }],
+        ['coinpaprika', async () => { const d = await getJson('https://api.coinpaprika.com/v1/global'); return okCap({ cap: d?.market_cap_usd, dom: d?.bitcoin_dominance_percentage, chg: d?.market_cap_change_24h }); }],
+      ]);
+      if (g) items.push({ sym: '*crypto', t: day, type: 'onchain', payload: { id: 'cg_global', title: `코인 전체 시가총액 ${(g.cap / 1e12).toFixed(2)}조 달러 (24시간 ${pct(g.chg, 1)}%), 비트코인 점유율 ${g.dom.toFixed(1)}%`, en: `Total crypto market cap $${(g.cap / 1e12).toFixed(2)}T (24h ${pct(g.chg, 1)}%), BTC dominance ${g.dom.toFixed(1)}%`, value: g.cap, dominance: g.dom } });
+      const from = new Date((day - 41 * DAY) * 1000).toISOString().slice(0, 10);
+      const a = await first([
+        ['coinmetrics', async () => freshDays(((await getJson(`https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=AdrActCnt&frequency=1d&page_size=60&start_time=${from}`))?.data || []).map((x) => ({ t: Date.parse(x.time) / 1000, y: Number(x.AdrActCnt) })), now)],
+        ['blockchain', async () => freshDays(((await getJson('https://api.blockchain.info/charts/n-unique-addresses?timespan=40days&format=json'))?.values || []).map((x) => ({ t: x.x > 1e9 ? x.x : NaN, y: x.y })), now)],
+      ]);
+      if (a) {
+        const avg = (v) => v.reduce((x, y) => x + y.y, 0) / v.length;
+        const last7 = avg(a.slice(-7)), prev = avg(a.slice(0, Math.max(1, a.length - 7))), chg = prev > 0 ? last7 / prev - 1 : 0;
+        const at = a[a.length - 1].t;
+        items.push({ sym: 'KRW-BTC', t: Number.isFinite(at) ? Math.floor(at / DAY) * DAY : day, type: 'onchain', payload: { id: 'btc_active_addr', title: `비트코인 하루 활성 주소 ${Math.round(last7 / 1000)}천 개(7일 평균, 이전 한 달 대비 ${pct(chg * 100, 0)}%)`, en: `Bitcoin daily active addresses ${Math.round(last7 / 1000)}k (7d avg, ${pct(chg * 100, 0)}% vs prior month)`, value: last7, chg } });
+      }
       if (!items.length) throw new Error(`CRYPTO_GLOBAL_FAILED ${errors.join(',')}`.slice(0, 120));
       return items;
     },

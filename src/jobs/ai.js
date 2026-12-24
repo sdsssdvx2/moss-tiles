@@ -102,7 +102,7 @@ export async function marketContext(env, now, syms = AI_SYMBOLS) {
 /** 세계 지표·온체인 줄(최근 3일, 지표별 최신 하나). feeds 'macro'·'crypto_global'이 모은 것. */
 export async function worldLines(env, now) {
   try {
-    const { results } = await env.DB.prepare("SELECT t, payload FROM feed_items WHERE type IN ('macro', 'onchain') AND t >= ? ORDER BY t DESC LIMIT 60").bind(now - 3 * DAY).all();
+    const { results } = await env.DB.prepare("SELECT t, payload FROM feed_items WHERE type IN ('macro', 'onchain') AND t >= ? ORDER BY t DESC, fetched_at DESC LIMIT 60").bind(now - 3 * DAY).all();
     const seen = new Set(), out = [];
     for (const r of results) { try { const p = JSON.parse(r.payload); if (!p.id || seen.has(p.id)) continue; seen.add(p.id); out.push(`- ${p.en || p.title}`); } catch { /* skip */ } }
     return out.slice(0, 14);
