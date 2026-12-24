@@ -226,6 +226,20 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   const cov = kv['cov:krx:1d'] || {};
   let did = false;
   const extraStmts = [];
+  // 2026-12-25 #F-046 레드팀 ②: 주식 쪽만 실패하면 ETF 셈에 안 잡혀 끝없이 조용했다(그동안 주식 봉은 네이버 값). 같은 기준으로 따로 센다.
+  const stockOff = (why) => {
+    kv['krx:stock:off'] = now + KRX_OFF_FOR; extraStmts.push(kvSetStmt(env.DB, 'krx:stock:off', kv['krx:stock:off']));
+    if (kv['krx:stock:notice']) return;
+    kv['krx:stock:notice'] = now;
+    extraStmts.push(kvSetStmt(env.DB, 'krx:stock:notice', now), eventStmt(env.DB, { t: now, kind: 'self_check', message: `📡 개별 주식 시세 받는 곳을 바꿨어요: 한국거래소 공식 자료가 ${why} 이제 ${env.DATA_GO_KR_KEY ? '공공데이터포털(하루 늦음)' : '네이버 공개 차트'}에서 받아요. ETF는 그대로예요. 따로 하실 일은 없어요.` }));
+  };
+  const countStockFail = (why) => {
+    if (now < kstAt(D0() + DAY, 8)) return;
+    const f = kv['krx:sfails'] || { n: 0 }, nf = f.d === D0() ? f : { n: (f.n || 0) + 1, d: D0() };
+    kv['krx:sfails'] = nf; extraStmts.push(kvSetStmt(env.DB, 'krx:sfails', nf));
+    if (nf.n >= 2 && hasFallback(env)) stockOff(why);
+  };
+  let D0 = () => target;
   const notifyOnce = (why) => { // 공식 길이 끊긴 일 하나에 알림 한 번(다시 성공하면 지워짐)
     if (kv['krx:offNotice']) return;
     kv['krx:offNotice'] = now;
@@ -237,6 +251,7 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
   if (officialOn) {
     const minCur = Math.min(...core.filter(officialCovers).map((c) => cur[c] || 0)); // 후보 종목이 늦어도 공식 API 날짜는 기존 종목 기준(포털로 받는 주식이 늦어도 ETF 날짜는 안 묶임)
     const D = minCur ? nextKrxBusinessDay(minCur) : target;
+    D0 = () => D;
     const tryKey = `krx:try:${D}`;
     // ETF 공식 실패 셈: 자료가 나왔어야 할 때(D+1 08시 뒤)만, 같은 날 재시도는 한 번으로. 대체 길이 없으면 끄지 않음(레드팀 ②).
     const countFail = (auth, why) => {
@@ -261,17 +276,21 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
         } catch (e) {
           await healthErr(env.DB, `krx:${kind}`, e);
           const auth = String(e.message) === 'KRX_AUTH';
-          if (kind === 'stock' && auth) { kv['krx:stock:off'] = now + 7 * DAY; extraStmts.push(kvSetStmt(env.DB, 'krx:stock:off', kv['krx:stock:off'])); }
+          if (kind === 'stock') { if (auth) stockOff('인증 오류로 끊겨서'); else countStockFail('며칠째 안 와서'); }
           if (kind === 'etf' && countFail(auth, auth ? '인증 오류로 끊겨서' : '며칠째 안 와서')) break; // 주식 쪽도 건너뜀 — 아래 대체가 바로 채움
           continue;
         }
         const { bars, navs, empty } = got;
         did = true;
         if (empty) {
+          // 2026-12-25 #F-046: 아직 안 나온 날의 빈 답은 '서버가 정상으로 답함' → 앞서 난 실패 표시를 지운다(밤에 한 번 난 307이 다음 자료까지 경고로 남았음).
+          // 나왔어야 할 때(다음 날 10시 뒤)의 빈 답은 정상으로 치지 않는다.
+          if (now < kstAt(D + DAY, 10)) await healthOk(env.DB, `krx:${kind}`);
           // Not yet published (T+1 morning) or a closure the calendar missed. After D+1 15:00 KST treat as no session —
           // 단 대체 길이 있으면 '확인함'으로 넘기지 않고 대체가 채우게 둠(#F-026: 서비스가 빈 응답만 주면 봉이 소리 없이 빔).
           if (now > kstAt(D + DAY, 15) && !hasFallback(env)) for (const c of want) cur[c] = Math.max(cur[c] || 0, D);
           // 영업일인데 D+1 10시 뒤에도 비면 실패로 셈(서비스가 빈 응답으로 죽는 경우, 레드팀 ④)
+          if (kind === 'stock' && now > kstAt(D + DAY, 10)) countStockFail('빈 자료만 줘서');
           if (kind === 'etf' && now > kstAt(D + DAY, 10) && countFail(false, '빈 자료만 줘서')) break;
           continue;
         }
@@ -285,6 +304,10 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
           for (const c of want) cur[c] = Math.max(cur[c] || 0, D);
           await healthOk(env.DB, `krx:${kind}`);
         } catch (e) { await healthErr(env.DB, `krx:${kind}`, e); continue; }
+        if (kind === 'stock' && (kv['krx:sfails']?.n || kv['krx:stock:notice'])) {
+          kv['krx:sfails'] = { n: 0 }; kv['krx:stock:notice'] = 0;
+          extraStmts.push(kvSetStmt(env.DB, 'krx:sfails', kv['krx:sfails']), kvSetStmt(env.DB, 'krx:stock:notice', 0));
+        }
         if (kind === 'etf' && (kv['krx:fails']?.n || kv['krx:offNotice'])) {
           kv['krx:fails'] = { n: 0 }; kv['krx:offNotice'] = 0;
           extraStmts.push(kvSetStmt(env.DB, 'krx:fails', kv['krx:fails']), kvSetStmt(env.DB, 'krx:offNotice', 0));
@@ -322,9 +345,12 @@ export async function krxDailyTask(env, kv, now, { perTick = 6, fetcher = fetch 
       await healthOk(env.DB, srcFor(src, c));
       // 그날 봉이 아직 없으면 '모았음'으로 치지 않고 30분 뒤 다시(레드팀 ①). 늦을 대로 늦었으면(진짜 휴장) 넘어감.
       const last = Math.max(0, ...bars.map((b) => b.t));
+      // #F-046 레드팀 ①: 네이버가 실패해 포털로 받은 때는 포털에 그날이 올라올 때(다음 영업일 18시)까지 넘기지 않는다.
+      // 전에는 금요일분이 토요일 15시에 봉 없이 '모았음'이 되어 장부가 그날을 영영 건너뛰었다.
+      const skip = late(c) && (src === 'naver' || now > portalAt(c, 18));
       if (stk(c) && last > (cur[c] || 0) && last < target) cur[c] = last; // 공식 종가는 하루 늦게 오므로 온 날까지만 나아감
-      else if (stk(c) && last < target && late(c)) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
-      else if (last === target || late(c)) cur[c] = target;
+      else if (stk(c) && last < target && skip) cur[c] = dueDay(c); // 그날 봉이 끝내 없음(거래정지) → 하루만 넘어감
+      else if (last === target || skip) cur[c] = target;
       else { kv[failKey('krxfb', c)] = now + 30 * 60; extraStmts.push(kvSetStmt(env.DB, failKey('krxfb', c), kv[failKey('krxfb', c)])); }
     } catch (e) {
       await healthErr(env.DB, srcFor(src, c), e);

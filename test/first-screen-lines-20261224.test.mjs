@@ -39,7 +39,7 @@ test('화면: 금액은 이름 바로 옆, 같은 까닭은 한 번만, 뉴스 �
   const b = familyRow({ ...book, id: 'family_mother_v2', profile: '어머니' }, st({ pos: { 379800: { qty: 1 } }, fills: 1, equity: 100000 }), follow);
   ctx.d = { familyNow: [a, b], news: { at: NOW, failing: false, everyH: 1 } };
   const h = vm.runInContext('DATA=d;famGlance()', ctx);
-  assert.match(h, /<b>본인<\/b><span class="num big">100,000원<\/span>/);
+  assert.match(h, /<b>본인<\/b><span class="meta">가짜 돈 10만 원으로 시작 · 그대로/);
   assert.match(h, /다음 거래일 아침에<br>KODEX 미국S&amp;P500 1주 사요/);
   assert.match(h, /남은 현금 <span class="num">74,000원/);
   assert.equal(h.split("과거 검증을 통과한").length - 1, 1);

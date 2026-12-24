@@ -46,7 +46,7 @@ test('every broken or late state in the code turns "할 일 없음" off', () => 
     'coin hour prices 6h late': [{ 'ready:crypto:1h': latestFinalHour(NOW) - 6 * H }, {}, 'watch'],
     'coin hour prices 30h late': [{ 'ready:crypto:1h': latestFinalHour(NOW) - 30 * H }, {}, 'act'],
     'task error 1h ago': [{ 'tick:lastErr': { t: NOW - H, tasks: ['paper'] } }, {}, 'watch'],
-    'main price source failing': [{}, { healthRows: [{ source: 'krx:etf', last_ok: NOW - DAY, last_err: NOW - H }] }, 'watch'],
+    'main price source failing': [{}, { healthRows: [{ source: 'krx:etf', last_ok: NOW - DAY, last_err: NOW - H, err: 'KRX_AUTH' }] }, 'watch'], // 2026-12-25 #F-046 1ⓒ: 자료가 나올 때가 아닌 밤의 일시 실패는 말하지 않게 바뀜 → 시각과 무관한 인증 오류로
     'strategy passed the bar (owner decides)': [{ 'decision:current': { verdict: 'ready', headline: 'x' } }, {}, 'look'],
     'coin vanished from the exchange list': [{ 'mkt:guard': { frozen: ['KRW-ABC'] } }, {}, 'look'],
     'login from an unseen device': [{}, { security: [{ t: NOW - 2 * H, message: '🔐 연구실에 로그인했어요 — 처음 보는 기기 종류·통신사: Android' }] }, 'look'],

@@ -29,6 +29,8 @@
     "COLLECT_ENABLED": "true",
     "ALLOW_UNOFFICIAL_NAVER": "true",
     "DATA_TASKS_PER_TICK": "2",
+    // 2026-12-24 KRX 공지가 바뀜: 종료는 "2027년 1분기 경, 일정은 추후 안내"(12-13에는 2027-01-29까지였음). 그 전에 끊겨도 실패하면 저절로 대체 길로 간다.
+    "KRX_OPENAPI_END": "2027-03-31",
     "KRX_BACKFILL_YEARS": "5",
     "CRYPTO_BACKFILL_DAYS": "1100",
     "NEWS_VETO_PROVIDER": "ai",

@@ -143,7 +143,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
       paper: st ? {
         equity: Math.round(st.equity), initial: st.initialCash, ret: r4(st.equity / st.initialCash - 1), bench: Math.round(st.bench), benchRet: r4(st.bench / st.initialCash - 1),
         cash: Math.round(st.cash), dd: r4(st.peak > 0 ? 1 - st.equity / st.peak : 0), fills: st.fills, halted: !!st.halted, haltReason: st.haltReason,
-        startT: st.startT, lastT: run.last_t, startAfter: run.start_after, fees: Math.round((st.fees || 0) + (st.taxes || 0)), liquidations: st.liquidations || 0,
+        mdd: maxDrop(curves[run.id] || [], st), startT: st.startT, lastT: run.last_t, startAfter: run.start_after, fees: Math.round((st.fees || 0) + (st.taxes || 0)), liquidations: st.liquidations || 0,
       } : null,
       curve, fresh, positions: st ? positionsOf(st) : [], leverageCompare: s.leverageCompare || (s.id === 'btc_perp_sim_v1' ? 2 : null), ruleGroup: /^btc_perp_(sim|lev\d+|voltarget)_v1$/.test(s.id) ? 'btc_perp_trend' : null, // #F-023: 같은 BTC 선물 추세 판단의 배율만 다른 계좌 묶음 aiSolo: !!s.aiSolo, noBacktest: !!s.noBacktest,
       pending: (st?.kind === 'futures' ? (st.pending ? [st.pending] : []) : st?.pending || []).map((o) => ({ sym: o.sym, side: o.side, qty: o.qty, reason: o.reason })),
@@ -174,7 +174,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     },
     decision: withNextCheck(kv['decision:current'] || null, now), // #F-022: '다음 점검'은 보여 주는 시각 기준
     members: membersView(kv['family:members']),
-    familyNow: familyRows(ALL.filter((s) => isFamilyBook(s) && !s.closed).map((s) => ({ book: s, state: byRun[`${s.id}:paper`]?.state })), kv['family:follow'] || null), // 2026-12-23: 사람마다 지금 얼마·산 것·왜·다음
+    familyNow: familyRows(ALL.filter((s) => isFamilyBook(s) && !s.closed).map((s) => ({ book: s, state: byRun[`${s.id}:paper`]?.state })), kv['family:follow'] || null, now), // 2026-12-23: 사람마다 지금 얼마·산 것·왜·다음
     learn: learnLines(kv),
     realProgress: realProgress(kv['decision:current']), // 2026-12-24 #F-034: 실제 돈 조건 중 어디까지 왔나
     news: (() => { const h = health.find((x) => x.source === 'feed:news_kr'); return { at: h?.last_ok || null, failing: !!h && (h.last_err || 0) > (h.last_ok || 0), everyH: newsEvery(now) / 3600 }; })(),
@@ -215,7 +215,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
  * 가족 장부 규칙(familySignal)을 마지막 일봉 종가로 돌린 결과 — 화면의 '오늘 판단 근거'.
  * 장부가 거래할 때 쓰는 것과 같은 함수·같은 길이(70개)의 종가. 종목은 가족 장부의 universe에서 가져온다.
  * 읽는 행: 종목당 70개(PK 순서). 실패하면 null(화면은 '불러오는 중'으로).
- * recent: 가족 장부마다 최근 가상 체결 5건(PK 순서). 화면 전체의 최근 체결 60건은 다른 장부 체결에 밀려 가족 주문이 빠질 수 있어서 따로 읽는다.
+ * recent: 가족 장부마다 최근 가상 체결 40건(PK 순서, 2026-12-25부터 첫 화면의 사고판 기록에도 씀). 화면 전체의 최근 체결 60건은 다른 장부 체결에 밀려 가족 주문이 빠질 수 있어서 따로 읽는다.
  */
 export async function familyTodayView(db, strategies) {
   try {
@@ -225,7 +225,7 @@ export async function familyTodayView(db, strategies) {
     const syms = [...new Set(fam.universe || [])];
     const rows = await db.batch([
       ...syms.map((sym) => db.prepare("SELECT t, c FROM candles WHERE market = 'krx' AND tf = '1d' AND sym = ? ORDER BY t DESC LIMIT 70").bind(sym)),
-      ...books.map((b) => db.prepare('SELECT t, sym, side, qty, price, reason FROM fills WHERE run_id = ? ORDER BY t DESC, seq DESC LIMIT 5').bind(`${b.id}:paper`)),
+      ...books.map((b) => db.prepare('SELECT t, sym, side, qty, price, reason FROM fills WHERE run_id = ? ORDER BY t DESC, seq DESC LIMIT 40').bind(`${b.id}:paper`)),
     ]);
     return {
       recent: Object.fromEntries(books.map((b, i) => [b.id, rows[syms.length + i].results.map((f) => ({ ...f, name: symName(f.sym) }))])),
@@ -253,6 +253,14 @@ export function freshStats(points, state, rebalances = 0) {
   for (let i = 1; i < pts.length; i++) if (pts[i - 1].bench > 0) rm *= 1 + exp * (pts[i].bench / pts[i - 1].bench - 1);
   if (pts.length && pts[0].bench > 0) rm *= 1 + exp * (pts[0].bench / init - 1);
   return { from: state.startT || null, days: pts.length, ret: r4(state.equity / init - 1), benchRet: r4(state.bench / init - 1), rmRet: r4(rm - 1), exposure: r4(exp), rebalances };
+}
+
+/** 시작한 뒤 가장 높았던 때에서 가장 많이 내려간 폭(0~1). 하루 한 점 기록과 지금 상태로 잰다. */
+export function maxDrop(points, state) {
+  let peak = state?.initialCash || 0, mdd = 0;
+  for (const p of points) { peak = Math.max(peak, p.equity); if (peak > 0) mdd = Math.max(mdd, 1 - p.equity / peak); }
+  if (state?.peak > 0) mdd = Math.max(mdd, 1 - state.equity / state.peak);
+  return r4(mdd);
 }
 
 /** AI 공정 비교: 같은 시장의 규칙 / 규칙+AI 비중 / 규칙+뉴스 거부권 / AI 단독 장부를 "모두 기록이 있는 공통 기간"에서 비교. */

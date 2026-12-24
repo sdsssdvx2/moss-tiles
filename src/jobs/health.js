@@ -1,6 +1,6 @@
 // Liveness / freshness report for the public /health endpoint (no money values, no error texts, no secrets).
 // Used by an external morning health check: `ok:false` + `problems[]` means the paper lab has stalled.
-import { DAY, HOUR, latestFinalKrxDay, latestFinalCryptoDay, latestFinalHour, isKrxBusinessDay } from '../core/calendar.js';
+import { DAY, HOUR, latestFinalKrxDay, latestFinalCryptoDay, latestFinalHour, isKrxBusinessDay, nextKrxBusinessDay, kstAt } from '../core/calendar.js';
 import { kvSetStmt } from '../db/store.js';
 import { candidateStrategies } from '../strategies/candidates.js';
 import { CANDIDATE_ETFS, KRX_STOCKS } from '../config.js';
@@ -17,6 +17,26 @@ function krxLag(from, to) {
   let n = 0;
   for (let t = from + DAY; t <= to && n < 60; t += DAY) if (isKrxBusinessDay(t)) n++;
   return n;
+}
+
+/**
+ * 2026-12-25 #F-046: 국내 하루 시세가 '왔어야 하는데 아직 없는' 때인가. 공식 자료는 그 거래일 다음 날 08:40쯤, 안 오면 15시부터 다른 곳에서 받는다
+ * → 오류 없이 빈 답만 왔을 때는 다음 날 16시부터 늦은 것으로 본다(오류가 난 것은 failMatters가 08시부터 말한다).
+ */
+export const KRX_DUE_HOUR = 16;
+export function krxPriceDue(ready, now) {
+  if (!ready) return true;
+  const D = nextKrxBusinessDay(ready);
+  return D <= latestFinalKrxDay(now) && now >= kstAt(D + DAY, KRX_DUE_HOUR);
+}
+/**
+ * 출처의 마지막 실패(data_health 한 줄)를 지금 말할 일인가. 공식 KRX 하루 시세만 가린다: 기다리는 날의 자료가 나올 때(다음 날 08시) 전의 실패는
+ * 어차피 자료가 없을 때 난 것이라 말하지 않는다. 08시 뒤의 실패와 인증 오류(시각과 무관)는 그대로 말한다.
+ */
+export function failMatters(h, ready, now) {
+  if (!/^krx:(etf|stock)$/.test(h.source) || !ready || String(h.err || '') === 'KRX_AUTH') return true;
+  const D = nextKrxBusinessDay(ready);
+  return D <= latestFinalKrxDay(now) && h.last_err >= kstAt(D + DAY, 8);
 }
 
 /** Task names only (the part before ':ERR:'), never the error text. */
@@ -51,11 +71,12 @@ export function healthReport(kv, healthRows, now) {
   if (crypto1hLagHours == null || crypto1hLagHours >= 4) problems.push(`crypto1h:lag:${crypto1hLagHours ?? 'none'}`);
   const recentErr = lastErr?.t && now - lastErr.t < ERR_RECENT ? lastErr : null;
   if (recentErr) problems.push(`task:error:${recentErr.tasks.join(',')}`);
-  const failingSources = (healthRows || [])
-    .filter((r) => r.last_err && r.last_err > (r.last_ok || 0) && now - r.last_err < DAY)
-    .map((r) => r.source);
+  const failing = (healthRows || []).filter((r) => r.last_err && r.last_err > (r.last_ok || 0) && now - r.last_err < DAY);
+  const failingSources = failing.map((r) => r.source);
   // a failing optional feed (news, fear&greed) is shown but is not a stall by itself
-  for (const s of failingSources) if (/^(upbit:1[dh]|krx:|naver|datagokr$)/.test(s)) problems.push(`source:${s}`);
+  for (const r of failing) if (/^(upbit:1[dh]|krx:|naver|datagokr$)/.test(r.source) && failMatters(r, kv['ready:krx:1d'], now)) problems.push(`source:${r.source}`);
+  // 오류 없이 빈 답만 와도 올 때(다음 날 16시)가 지났으면 늦은 것(#F-046 레드팀 ③)
+  if (krxLagDays === 1 && krxPriceDue(kv['ready:krx:1d'], now) && !problems.some((p) => p.startsWith('source:krx:'))) problems.push('krx1d:due');
   // 2026-12-13 (#F-025): AI가 계속 실패하면 장부는 안전 쪽(새 매수 0.5배·보류)으로 조용히 돌기만 함 → 여기서 보고.
   // 첫 성공(ai:okAt) 전에는 판정하지 않음(배포 직후 거짓 경보 방지).
   const aiOkAt = kv['ai:okAt'] || null;
@@ -79,7 +100,7 @@ export async function loadHealth(env, now) {
   const marks = HEALTH_KEYS.map(() => '?').join(',');
   const [{ results: kvRows }, { results: hRows }] = await Promise.all([
     env.DB.prepare(`SELECT k, v FROM kv WHERE k IN (${marks})`).bind(...HEALTH_KEYS).all(),
-    env.DB.prepare('SELECT source, last_ok, last_err FROM data_health').all(),
+    env.DB.prepare('SELECT source, last_ok, last_err, err FROM data_health').all(),
   ]);
   const kv = {};
   for (const r of kvRows) { try { kv[r.k] = JSON.parse(r.v); } catch { kv[r.k] = r.v; } }

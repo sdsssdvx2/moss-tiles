@@ -3,6 +3,7 @@
 // 두 사람 금액을 한 숫자로 더하지 않는다 — '110만 원 그대로'로만 보여 무엇인지 알 수 없었다(사용자 12-23).
 import { symName } from '../config.js';
 import { currentSeg } from '../core/follow.js';
+import { kstDayT, kstAt, isKrxBusinessDay, nextKrxBusinessDay } from '../core/calendar.js';
 
 /** 전략을 주식 모르는 사람 말로. 없으면 이름만. */
 export const FOLLOW_PLAIN = Object.freeze({
@@ -14,8 +15,20 @@ const man = (x) => `${(x / 10000).toLocaleString('ko-KR')}만 원`;
 const bar = (t) => { const d = new Date(t * 1000); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
 const kday = (t) => bar(t + 9 * 3600);
 
+/** 비중을 다시 정하는 때(전략마다). 모르는 전략이면 날짜를 지어내지 않는다. */
+const FOLLOW_EVERY = Object.freeze({ etf_voltarget_v1: 'month' });
+const WD = '일월화수목금토';
+export const dayWord = (t) => `${bar(t)}(${WD[new Date(t * 1000).getUTCDay()]})`;
+/** 마지막으로 본 봉 lastT 뒤에 비중을 다시 정하는 날(다음 달 첫 거래일)과, 그 결과로 사고파는 날(그다음 거래일). */
+export function nextRebalance(id, lastT) {
+  if (FOLLOW_EVERY[id] !== 'month' || !Number.isFinite(lastT)) return null;
+  const d = new Date(lastT * 1000), first = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000;
+  const decide = isKrxBusinessDay(first) ? first : nextKrxBusinessDay(first);
+  return { decide, trade: nextKrxBusinessDay(decide) };
+}
+
 /** 계좌 하나. book = 전략 객체(isFamilyBook), state = 모의 장부 상태(없으면 아직 시작 전). */
-export function familyRow(book, state, follow) {
+export function familyRow(book, state, follow, now = null) {
   const seg = book.follows !== undefined ? currentSeg(follow) : null;
   const linked = book.follows !== undefined;
   const cash0 = state?.initialCash ?? book.initialCash;
@@ -29,6 +42,13 @@ export function familyRow(book, state, follow) {
   const pend = Array.isArray(state.pending) ? state.pending : [];
   row.bought = row.held.length ? row.held.map((h) => `${h.name} ${h.qty}주(${won(h.value)})`).join(' · ') : state.fills ? '지금 들고 있는 것 없음' : '아직 산 것 없음';
   row.orders = pend.map((o) => `${symName(o.sym)} ${o.qty}주 ${o.side === 'BUY' ? '사요' : '팔아요'}`);
+  // 2026-12-25 #F-046 5: 언제 사고파는지 날짜로. 주문은 마지막으로 본 거래일의 다음 거래일 아침 값으로 체결된다(시세는 하루 늦게 들어온다).
+  if (pend.length && now != null) {
+    const d = nextKrxBusinessDay(state.lastT);
+    row.order = { day: d, dayText: dayWord(d), waiting: now >= kstAt(d, 9) };
+  }
+  const re = linked && seg?.id && !state.halted && now != null ? nextRebalance(seg.id, state.lastT) : null;
+  if (re) row.rebalance = { decide: re.decide, trade: re.trade, decideText: dayWord(re.decide), tradeText: dayWord(re.trade), waiting: re.decide <= kstDayT(now) };
   if (pend.length) row.next = `다음 거래일 아침에 ${row.orders.join(', ')}`;
   if (state.dist?.net > 0) row.note = `받은 분배금 ${won(state.dist.net)}(세금 뺀 값)`;
   if (state.halted) { row.why = `정해 둔 손실 한도에 닿아 모두 팔고 쉬는 중이에요`; if (!pend.length) row.next = '20거래일 쉰 뒤 저절로 다시 시작해요'; return row; }
@@ -46,7 +66,7 @@ export function familyRow(book, state, follow) {
 }
 
 /** 지금의 가족 계좌 전부. books = [{ book, state }] */
-export const familyRows = (books, follow) => books.map(({ book, state }) => familyRow(book, state, follow));
+export const familyRows = (books, follow, now = null) => books.map(({ book, state }) => familyRow(book, state, follow, now));
 
 /** 따르는 전략이 바뀐 기록(새것부터) — 화면의 '언제 바뀌었는지' 줄. */
 export function followHistory(follow) {
