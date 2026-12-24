@@ -8,9 +8,7 @@ import { DAY, krxSessionOpen } from './core/calendar.js';
 import { gatesFrom, btEvidence } from './jobs/lifecycle.js';
 import { universeFor } from './jobs/paper.js';
 import { aiConfigured, aiLabel } from './jobs/ai.js';
-import { FEEDS, newsEvery } from './data/feeds.js';
-import { realProgress } from './jobs/real-progress.js';
-import { DIST_FROM, DIST_TAX } from './core/dist.js';
+import { FEEDS } from './data/feeds.js';
 import { marketSignalsView } from './jobs/market-signals.js';
 import { membersView } from './core/members.js';
 import { criteriaView } from './core/criteria.js';
@@ -176,8 +174,6 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     members: membersView(kv['family:members']),
     familyNow: familyRows(ALL.filter((s) => isFamilyBook(s) && !s.closed).map((s) => ({ book: s, state: byRun[`${s.id}:paper`]?.state })), kv['family:follow'] || null), // 2026-12-23: 사람마다 지금 얼마·산 것·왜·다음
     learn: learnLines(kv),
-    realProgress: realProgress(kv['decision:current']), // 2026-12-24 #F-034: 실제 돈 조건 중 어디까지 왔나
-    news: (() => { const h = health.find((x) => x.source === 'feed:news_kr'); return { at: h?.last_ok || null, failing: !!h && (h.last_err || 0) > (h.last_ok || 0), everyH: newsEvery(now) / 3600 }; })(),
     followHistory: followHistory(kv['family:follow'] || null).slice(0, 10),
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),
@@ -206,7 +202,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     },
     marketSignals: await marketSignalsView(env, kv, now, { fg: rFg.results[0] || null }),
     events,
-    assumptions: { krxCommission: DEFAULT_COSTS.krx.commission, krxSellTaxStock: DEFAULT_COSTS.krx.sellTaxStock, krxSellTaxEtf: DEFAULT_COSTS.krx.sellTaxEtf, dist: { from: DIST_FROM, tax: DIST_TAX, ok: health.find((x) => x.source === 'dist:etfro')?.last_ok || null }, etfTaxNote: 'ETF 매도세는 출처마다 설명이 달라 "면제(0%)"로 가정함. 설정으로 바꿀 수 있음.', upbitFee: DEFAULT_COSTS.crypto.commission, upbitMinOrder: DEFAULT_COSTS.crypto.minOrderKrw, slippage: { krx: DEFAULT_COSTS.krx.slippage, crypto: DEFAULT_COSTS.crypto.slippage } },
+    assumptions: { krxCommission: DEFAULT_COSTS.krx.commission, krxSellTaxStock: DEFAULT_COSTS.krx.sellTaxStock, krxSellTaxEtf: DEFAULT_COSTS.krx.sellTaxEtf, etfTaxNote: 'ETF 매도세는 출처마다 설명이 달라 "면제(0%)"로 가정함. 설정으로 바꿀 수 있음.', upbitFee: DEFAULT_COSTS.crypto.commission, upbitMinOrder: DEFAULT_COSTS.crypto.minOrderKrw, slippage: { krx: DEFAULT_COSTS.krx.slippage, crypto: DEFAULT_COSTS.crypto.slippage } },
     gates,
   };
 }
