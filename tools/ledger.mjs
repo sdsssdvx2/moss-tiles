@@ -7,11 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TABLES, LEFT_OUT_TABLES } from './ledger-tables.mjs';
-import { LedgerError, diffLedgers, loadLedger, readLedger, replayLedger, repoMigrations, restoreInMemory, restoreSql, tableGaps, workerVars, writeLedger } from './ledger-file.mjs';
+import { LedgerError, diffLedgers, headOf, loadLedger, nextPart, readLedger, replayLedger, repoMigrations, restoreInMemory, restoreSql, rowCounts, rowWrites, tableGaps, workerVars, writeLedger } from './ledger-file.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WRANGLER = 'wrangler@4.152.0'; // deploy.yml과 같은 판
 const DB_NAME = 'family-invest-paper-v2-db';
+const DAY_WRITES = 80_000; // 무료 하루 10만 줄 가운데. 나머지는 같은 계정의 다른 DB 몫
 const HELP = `가상 장부를 파일로 내보내고 빈 DB에 되살립니다. (가짜 돈 장부 전용)
 
   node tools/ledger.mjs export  --remote            운영 D1 → 파일 (읽기만)
@@ -21,6 +22,8 @@ const HELP = `가상 장부를 파일로 내보내고 빈 DB에 되살립니다.
   --local / --remote   어느 DB인지. 꼭 하나를 적습니다. --local은 이 폴더의 wrangler dev용 DB
   --db <이름>          --remote에서 쓸 D1 이름 (기본 ${DB_NAME})
   --out <파일>         export로 만들 파일 (기본 ledger-backups/moss-ledger-<시각>.jsonl.gz)
+  --writes <수>        restore가 한 번에 쓸 줄 수. --remote 기본 ${DAY_WRITES}(무료 요금제는 하루 10만). 남으면 다음 날 같은 명령을 다시
+                       유료 요금제면 큰 수를 적어 한 번에 넣습니다
   --overwrite <이름>   비어 있지 않은 DB의 장부를 지우고 되살립니다. 그 D1 이름을 그대로 적어야 합니다`;
 
 function parseArgs(argv) {
@@ -28,7 +31,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--local' || a === '--remote') o[a.slice(2)] = true;
-    else if (['--db', '--out', '--overwrite'].includes(a)) {
+    else if (['--db', '--out', '--overwrite', '--writes'].includes(a)) {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new LedgerError(`${a} 뒤에 값이 필요합니다.`);
       o[a.slice(2)] = argv[++i];
     } else if (a.startsWith('--')) throw new LedgerError(`모르는 옵션입니다: ${a}`);
@@ -117,7 +120,7 @@ function fileArg(o) {
   return loadLedger(o._[0]);
 }
 async function doCheck(o) {
-  if (o.local || o.remote || o.db || o.out || o.overwrite) throw new LedgerError('check는 파일만 봅니다. 다른 옵션 없이 써 주세요.');
+  if (o.local || o.remote || o.db || o.out || o.overwrite || o.writes) throw new LedgerError('check는 파일만 봅니다. 다른 옵션 없이 써 주세요.');
   const ledger = fileArg(o), db = restoreInMemory(ledger);
   const diff = diffLedgers(ledger, readLedger(db));
   if (diff.length) throw new LedgerError(`되살린 장부가 파일과 다릅니다.\n- ${diff.join('\n- ')}`);
@@ -137,8 +140,11 @@ async function doCheck(o) {
 
 function doRestore(o, tmp) {
   if (o.out) throw new LedgerError('--out은 export에서 씁니다.');
+  if (o.writes && !(Number(o.writes) >= 1)) throw new LedgerError('--writes에는 1 이상의 수를 적어 주세요.');
   const t = target(o, tmp), ledger = fileArg(o), names = userTables(t);
-  let mode = 'new';
+  const budget = o.writes ? Number(o.writes) : o.remote ? DAY_WRITES : Infinity;
+  const cost = rowWrites(restoreInMemory({ ...ledger, rows: Object.fromEntries(Object.keys(ledger.rows).map((x) => [x, []])) }));
+  let mode = 'new', done = {};
   if (names.length) {
     const strange = tableGaps(names);
     if (strange.length) throw new LedgerError(`${t.label}의 표가 이 저장소와 달라 되살리지 않았습니다. 새 D1을 만들어 거기에 되살려 주세요.\n- ${strange.join('\n- ')}`);
@@ -148,20 +154,37 @@ function doRestore(o, tmp) {
     const has = t.query(`SELECT ${names.filter((n) => n !== 'd1_migrations').map((n) => `EXISTS(SELECT 1 FROM ${n}) AS ${n}`).join(', ')}`)[0];
     const full = Object.keys(has).filter((n) => has[n]);
     mode = full.length ? 'replace' : 'empty';
-    if (full.length && o.overwrite !== t.name) {
+    if (full.length && !o.overwrite) { // 나눠 넣던 것이면(있는 줄이 모두 파일의 앞부분과 같으면) 이어서
+      const have = pull(t, tmp, names), n = rowCounts(have);
+      if (!have.skipped.some((x) => x.n) && !diffLedgers(headOf(ledger, n), have).length) { mode = 'empty'; done = n; }
+    }
+    const all = nextPart(ledger, cost).writes;
+    if (mode === 'replace' && o.overwrite === t.name && 2 * all > budget) { // 지우는 것도 쓰기로 센다. 지운 뒤에 막히면 장부가 빈 채로 남는다
+      throw new LedgerError(`지우고 다시 넣으려면 약 ${num(2 * all)}줄을 써야 해서 멈췄습니다(이번 몫 ${num(budget)}줄). 아무것도 바꾸지 않았습니다.\n새 D1에 되살리거나, 지난 7일 안이면 time-travel로 되돌려 주세요. 유료 요금제면 --writes에 큰 수를 적으면 됩니다.`);
+    }
+    if (mode === 'replace' && o.overwrite !== t.name) {
       throw new LedgerError(`${t.label}가 비어 있지 않아 되살리지 않았습니다(줄이 있는 표: ${full.join(', ')}). 아무것도 바꾸지 않았습니다.\n빈 D1에 되살리는 것이 안전합니다. 지금 있는 장부를 지우고 바꾸려면 --overwrite ${t.name}를 붙이세요.`);
     }
-    if (full.length) {
+    if (mode === 'replace') {
       const before = defaultOut('before-restore-');
       save(before, pull(t, tmp, names));
       say(`지우기 전 장부를 따로 담았습니다: ${before}`);
     }
   }
-  const sql = join(tmp, 'restore.sql');
-  writeFileSync(sql, [...restoreSql(ledger, mode)].join('\n'), { mode: 0o600 });
-  t.run(['execute', t.name, '--file', sql, '-y']);
-  const diff = diffLedgers(ledger, pull(t, tmp, userTables(t)));
+  const next = nextPart(ledger, cost, done, budget), whole = !next.left && !Object.values(done).some(Boolean);
+  if (!next.writes && next.left) throw new LedgerError('--writes가 너무 작아 한 줄도 넣지 못합니다.');
+  if (next.writes || mode !== 'empty') {
+    const sql = join(tmp, 'restore.sql');
+    writeFileSync(sql, [...restoreSql(ledger, mode, undefined, whole ? null : next.part)].join('\n'), { mode: 0o600 });
+    t.run(['execute', t.name, '--file', sql, '-y']);
+  }
+  const upTo = Object.fromEntries(Object.entries(next.part).map(([x, p]) => [x, p[1]]));
+  const diff = diffLedgers(headOf(ledger, upTo), pull(t, tmp, userTables(t)));
   if (diff.length) throw new LedgerError(`되살렸지만 다시 읽어 보니 파일과 다른 곳이 있습니다. 이 DB를 쓰지 마세요.\n- ${diff.join('\n- ')}`);
+  if (next.left) {
+    say(`${t.label}에 이번 몫 ${num(next.writes)}줄을 넣었고, 넣은 데까지는 파일과 같습니다. 아직 약 ${num(next.left)}줄을 더 써야 합니다.\n무료 요금제의 하루 한도 때문에 나눠 넣습니다. 내일 오전 9시(한국 시각) 뒤에 같은 명령을 다시 실행하면 이어서 넣습니다(${Math.ceil(next.left / budget)}번 남음).\n다 넣기 전에는 배포하지 마세요. 봇이 줄을 만들면 이어서 넣을 수 없습니다.`);
+    return 3;
+  }
   say(`${t.label}에 되살렸고, 다시 읽어 보니 모든 줄과 값이 파일과 같습니다. (만든 때 ${ledger.madeAt})`);
 }
 
@@ -171,7 +194,7 @@ try {
   const [cmd, ...rest] = process.argv.slice(2), o = parseArgs(rest);
   if (cmd === 'export') doExport(o, tmp);
   else if (cmd === 'check') process.exitCode = await doCheck(o);
-  else if (cmd === 'restore') doRestore(o, tmp);
+  else if (cmd === 'restore') process.exitCode = doRestore(o, tmp) || 0;
   else { say(HELP); process.exitCode = cmd && cmd !== '--help' ? 1 : 0; }
 } catch (e) {
   if (!(e instanceof LedgerError)) throw e;
