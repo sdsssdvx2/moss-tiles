@@ -27,6 +27,9 @@ jobs:
         with: { node-version: '26' }
       - name: Unit tests (never deploy a red engine)
         run: npm install --no-audit --no-fund && node --test test/*.test.mjs
+      # 2026-12-27: 평일에는 통과하고 일요일에만 깨지는 시험이 주간 연구(일 05:17 KST)를 멈췄다 → 배포할 때 그 시각의 시계로 한 번 더
+      - name: Unit tests again with the clock of the next weekly run
+        run: FAKE_NOW="$(date -u -d 'next saturday 20:20' +%FT%TZ)" node --import "$PWD/test/fake-clock.mjs" --test test/*.test.mjs
       - name: Build deploy config
         env: { D1_ID: '${{ secrets.D1_ID || vars.D1_ID }}' }
         run: |
