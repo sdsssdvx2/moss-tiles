@@ -67,7 +67,8 @@ export async function tick(env, now = Math.floor(Date.now() / 1000), { fetcher =
   // of competing with the data collectors (which fill the data budget almost every tick). At most one per tick.
   // 공시 비교 점수(2026-11-24)는 본 AI가 저장을 끝낸 다음 틱에, 같은 자리(ai → 공시 비교 → 연구 가져오기 중 하나)
   if (!(await run('ai', () => aiTask(env, kv, now, { fetcher }))) && !(await run('aidisc', () => aiDiscTask(env, kv, now, { fetcher }))) && !(await run('ainl', () => aiNlTask(env, kv, now, { fetcher })))) await run('research', () => researchPullTask(env, kv, now, { fetcher }));
-  const changed = (await run('paper', () => paperTask(env, kv, now, { maxSteps: Number(env.PAPER_STEPS_PER_TICK || 2) }))) || [];
+  const changed = []; // 한 장부가 실패해도 이미 나아간 장부는 이번 회차에 평가한다
+  await run('paper', () => paperTask(env, kv, now, { maxSteps: Number(env.PAPER_STEPS_PER_TICK || 2), changed }));
   if (!changed.length && data === 0) await run('workerBacktest', () => workerBacktestTask(env, kv, now));
   const plan = lifecyclePlan(kv, now, changed);
   if (plan === 'full') {

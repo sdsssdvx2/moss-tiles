@@ -124,7 +124,8 @@ export async function lifecycleTask(env, kv, now, { only = null } = {}) {
         if (!a || a.checkedT !== run.last_t) {
           const bars = run.state.bars || 0;
           // replay whenever the ledger moved (stale agreement no longer counts); one replay per invocation for CPU
-          if (replays === 0 && bars <= 160) {
+          // 가족 계좌 둘은 같은 회차에 나아가므로(2026-12-27) 둘째 몫을 하나 더 준다(그러지 않으면 어머니 쪽 검사가 하루씩 밀림)
+          if (replays < (s.replayCheck ? 2 : 1) && bars <= 160) {
             replays++;
             a = { ...(await signalAgreement(env, kv, s, run)), at: now };
             // 따르는 가족 장부(replayCheck)는 등급이 없으니, 어긋나기 시작한 날 기록 탭에 한 줄 남긴다
