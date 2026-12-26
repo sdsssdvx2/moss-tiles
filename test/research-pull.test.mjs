@@ -42,3 +42,14 @@ test('research pull rejects bad format, bad json and http errors without importi
   }
   assert.equal(await researchPullTask({ DB: makeD1() }, {}, 1, { fetcher: fetcherFor(body(1)) }), false); // no URL configured
 });
+
+test('같은 주에 두 번 들어온 연구 결과: 이번 주 시험 수를 0으로 덮지 않고, 다음 주에는 새로 센다', async () => {
+  const DB = makeD1();
+  const env = { DB, RESEARCH_URL: 'https://example.com/import.json' };
+  const f = base.family, G = 1_800_000_000, D = 86400;
+  const go = async (gen, n) => { const kv = await kvAll(DB); await researchPullTask(env, kv, gen + 600, { fetcher: fetcherFor(body(gen, { trials: { [f]: n }, variants: [] })) }); return (await kvAll(DB))['research:lastImport'].tried; };
+  assert.equal(await go(G, 58), null); // 견줄 지난 값이 없음
+  assert.equal(await go(G + 7 * D, 63), 5);
+  assert.equal(await go(G + 7 * D + 9 * 3600, 63), 5); // 늦게 온 예약: 새로 시험한 것 0
+  assert.equal(await go(G + 14 * D, 65), 2);
+});

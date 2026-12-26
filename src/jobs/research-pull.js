@@ -4,7 +4,7 @@
 // Safety: same validation as /api/import (variants may only re-parameterise existing code,
 // at most 4 per run, trial counts only grow), plus a format marker and a size cap.
 import { kvSetStmt } from '../db/store.js';
-import { HOUR } from '../core/calendar.js';
+import { HOUR, DAY } from '../core/calendar.js';
 import { importResearch } from './research-import.js';
 
 export const RESEARCH_FORMAT = 'fip-research-1';
@@ -28,7 +28,11 @@ export async function researchPullTask(env, kv, now, { fetcher = fetch } = {}) {
   if (body?.format !== RESEARCH_FORMAT || !gen) { await done({ 'research:lastError': 'BAD_FORMAT' }); return true; }
   if (gen <= (kv['research:importedGen'] || 0)) { await done(); return true; }
   const r = await importResearch(env, body);
+  // 같은 주에 두 번 들어오면(손으로 돌린 것 + 늦게 온 예약) 둘째는 새로 시험한 수가 0 → 화면 '어떻게 배우나'의 이번 주 수가 지워지지 않게 더한다
+  const prev = kv['research:lastImport'];
+  const same = prev?.gen > 0 && prev.tried != null && gen - prev.gen < 4 * DAY;
+  const last = { at: now, gen, backtests: r.backtests, variants: r.variants + (same ? prev.variants | 0 : 0), tried: same ? prev.tried + (r.tried || 0) : r.tried ?? null };
   kv['research:importedGen'] = gen;
-  await done({ 'research:importedGen': gen, 'research:lastImport': { at: now, gen, backtests: r.backtests, variants: r.variants, tried: r.tried ?? null }, 'research:lastError': null });
+  await done({ 'research:importedGen': gen, 'research:lastImport': last, 'research:lastError': null });
   return true;
 }
