@@ -61,6 +61,8 @@ test('/health reads the heartbeat; ?strict=1 answers 503 when stalled', async ()
   // fresh heartbeat + data -> ok (uses the real clock inside the handler)
   const now = Math.floor(Date.now() / 1000);
   await DB.batch(Object.entries(freshKv(now)).map(([k, v]) => kvSetStmt(DB, k, v)));
+  // 2026-12-27: 진짜 시계를 쓰는 시험이라, 하루 밀린 시세(freshKv)는 토요일 16시~일요일에 '늦음(krx1d:due)'이 맞다 → 여기서는 최신 날짜로. (일요일 새벽 주간 연구가 이 줄에서 멈췄음)
+  await DB.batch([kvSetStmt(DB, 'ready:krx:1d', latestFinalKrxDay(now))]);
   r = await worker.fetch(new Request('https://x/health?strict=1'), env, ctx);
   body = await r.json();
   assert.equal(r.status, 200, JSON.stringify(body));
