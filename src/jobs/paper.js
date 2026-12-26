@@ -5,6 +5,7 @@ import { computeMetrics, riskMatched } from '../core/metrics.js';
 import { DAY, HOUR } from '../core/calendar.js';
 import { getRuns, loadSeries, runUpsertStmt, fillStmts, equityStmts, eventStmt, equityPoints, fillsOf, backtestStmt, downsample, kvSetStmt } from '../db/store.js';
 import { activeStrategies } from '../strategies/index.js';
+import { isFamilyBook } from '../strategies/family.js';
 import { cryptoUniverse } from './collect.js';
 import { aiConfigured } from './ai.js';
 import { guardFor } from './market-signals.js';
@@ -83,13 +84,15 @@ export async function advanceRun(env, kv, strategy, run, toT, maxBars, { windowF
   return { run, fills, points, events, processed: tl.length };
 }
 
-export async function paperTask(env, kv, now, { maxSteps = 2, strategies = activeStrategies(kv).filter((x) => !x.external) } = {}) {
+export async function paperTask(env, kv, now, { maxSteps = 2, strategies = activeStrategies(kv).filter((x) => !x.external), changed = [] } = {}) { // changed: 도중에 실패해도 부른 쪽이 어디까지 됐는지 알게
   const runs = Object.fromEntries((await getRuns(env.DB)).map((r) => [r.id, r]));
-  const changed = [];
   const cands = strategies.map((s) => ({ s, run: runs[`${s.id}:paper`], ready: readyFor(s, kv, runs[`${s.id}:paper`]) }))
     .filter((x) => x.ready)
-    .sort((a, b) => (a.run?.last_t ?? 0) - (b.run?.last_t ?? 0));
+    // 지금의 가족 계좌를 맨 먼저(2026-12-27 사용자): 시세가 온 그 회차에 화면의 금액이 바뀌게(아침 요약은 계산보다 먼저 만들어져 그대로). 차례만 바뀌고 계산은 같다
+    // — 장부끼리 서로의 결과를 읽지 않고, 따르기 기록과 분배금은 늘 '준비된 봉의 다음 봉'부터 효력이라서.
+    .sort((a, b) => isFamilyBook(b.s) - isFamilyBook(a.s) || (a.run?.last_t ?? 0) - (b.run?.last_t ?? 0));
   const newRuns = [];
+  const famErrs = []; // 맨 앞의 가족 계좌가 실패해도 나머지 장부는 나아가게 하고, 오류는 끝에 그대로 올린다
   for (const { s, run, ready } of cands) {
     if (!run) {
       // forward-only: the paper ledger starts with the first bar AFTER it was created
@@ -102,23 +105,26 @@ export async function paperTask(env, kv, now, { maxSteps = 2, strategies = activ
     const from = Math.max(run.last_t ?? -Infinity, run.start_after ?? -Infinity);
     if (from >= ready) continue;
     const steps = s.timeframe === '1h' ? 6 : 3;
-    let r = await advanceRun(env, kv, s, run, ready, steps);
-    if (!r.processed) {
-      // B18: an empty short window is NOT proof that nothing exists up to `ready` — jump to the next real bar
-      const syms = [...new Set([s.benchSym, ...universeFor(s, kv)].filter(Boolean))];
-      const next = await env.DB.prepare(`SELECT MIN(t) AS t FROM candles WHERE market = ? AND tf = ? AND sym IN (${syms.map(() => '?').join(',')}) AND t > ? AND t <= ?`)
-        .bind(s.market, s.timeframe, ...syms, from, ready).first();
-      if (next?.t != null) r = await advanceRun(env, kv, s, run, ready, steps, { windowFrom: next.t - barSec(s.timeframe) });
-    }
-    const stmts = [runUpsertStmt(env.DB, r.run), ...fillStmts(env.DB, run.id, r.fills), ...equityStmts(env.DB, run.id, r.points), ...r.events.map((e) => eventStmt(env.DB, e))];
-    if (!r.processed) { // truly no bar up to `ready`: skip ahead
-      run.last_t = ready;
-      stmts[0] = runUpsertStmt(env.DB, run);
-    }
-    await env.DB.batch(stmts);
-    changed.push(s.id);
+    try {
+      let r = await advanceRun(env, kv, s, run, ready, steps);
+      if (!r.processed) {
+        // B18: an empty short window is NOT proof that nothing exists up to `ready` — jump to the next real bar
+        const syms = [...new Set([s.benchSym, ...universeFor(s, kv)].filter(Boolean))];
+        const next = await env.DB.prepare(`SELECT MIN(t) AS t FROM candles WHERE market = ? AND tf = ? AND sym IN (${syms.map(() => '?').join(',')}) AND t > ? AND t <= ?`)
+          .bind(s.market, s.timeframe, ...syms, from, ready).first();
+        if (next?.t != null) r = await advanceRun(env, kv, s, run, ready, steps, { windowFrom: next.t - barSec(s.timeframe) });
+      }
+      const stmts = [runUpsertStmt(env.DB, r.run), ...fillStmts(env.DB, run.id, r.fills), ...equityStmts(env.DB, run.id, r.points), ...r.events.map((e) => eventStmt(env.DB, e))];
+      if (!r.processed) { // truly no bar up to `ready`: skip ahead
+        run.last_t = ready;
+        stmts[0] = runUpsertStmt(env.DB, run);
+      }
+      await env.DB.batch(stmts);
+      changed.push(s.id);
+    } catch (e) { famErrs.push(`${s.id} ${String(e?.message || e).slice(0, 60)}`); if (!isFamilyBook(s)) throw famErrs.length > 1 ? new Error(famErrs.join(' / ')) : e; }
   }
   if (newRuns.length) await env.DB.batch(newRuns);
+  if (famErrs.length) throw new Error(famErrs.join(' / '));
   return changed;
 }
 
