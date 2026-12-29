@@ -7,7 +7,7 @@ import { symName } from './config.js';
 import { DAY, krxSessionOpen } from './core/calendar.js';
 import { gatesFrom, btEvidence } from './jobs/lifecycle.js';
 import { universeFor } from './jobs/paper.js';
-import { aiConfigured, aiLabel } from './jobs/ai.js';
+import { aiConfigured, aiLabel, crossRecordOnly } from './jobs/ai.js';
 import { FEEDS, newsEvery } from './data/feeds.js';
 import { realProgress } from './jobs/real-progress.js';
 import { DIST_FROM, DIST_TAX } from './core/dist.js';
@@ -37,7 +37,7 @@ function positionsOf(state) {
 }
 
 // kv keys the overview needs (everything else in kv — cursors, backfill state, research trials — is skipped).
-const OVERVIEW_KV = ['family:members', 'family:follow', 'research:trials', 'candidates:released', 'candidates:status', 'criteria:log', 'ai:scorecard', 'ai:cross', 'decision:current', 'decision:log', 'paper:weekly', 'ai:consistency', 'research:leverage', 'variants', 'crypto:universe', 'sleeve:aggressive:stopped', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'cov:krx:1d', 'cov:crypto:1d', 'cov:crypto:1h', 'research:lastImport', 'research:lastError', 'research:checkedAt'];
+const OVERVIEW_KV = ['family:members', 'family:follow', 'research:trials', 'candidates:released', 'candidates:status', 'criteria:log', 'ai:scorecard', 'ai:cross', 'ai:last', 'ai:models', 'decision:current', 'decision:log', 'paper:weekly', 'ai:consistency', 'research:leverage', 'variants', 'crypto:universe', 'sleeve:aggressive:stopped', 'ready:krx:1d', 'ready:crypto:1d', 'ready:crypto:1h', 'cov:krx:1d', 'cov:crypto:1d', 'cov:crypto:1h', 'research:lastImport', 'research:lastError', 'research:checkedAt'];
 const OVERVIEW_KV_ALL = [...new Set([...OVERVIEW_KV, ...GLANCE_KEYS])]; // 2026-12-22: 맨 위 '지금 상태·할 일' 판정에 쓰는 열쇠를 더함
 const parseKv = (rows) => { const o = {}; for (const r of rows) { try { o[r.k] = JSON.parse(r.v); } catch { o[r.k] = r.v; } } return o; };
 const btFromRow = (r) => ({ ...r, summary: JSON.parse(r.summary) });
@@ -182,7 +182,9 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),
     aiScorecard: kv['ai:scorecard'] ? (({ scored, ...x }) => x)(kv['ai:scorecard']) : null,
-    aiCross: kv['ai:cross'] ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at } : null,
+    aiCross: kv['ai:cross'] ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at, record: crossRecordOnly(env) } : null,
+    aiLast: kv['ai:last'] || null, // 2026-12-29 #F-050: 지금 점수를 낸 모델(못 받았으면 쉬는 중)
+    aiModels: Array.isArray(kv['ai:models']) ? kv['ai:models'].slice(-6) : [],
     ask: { ai: aiConfigured(env) },
     decisionLog: (kv['decision:log'] || []).slice(-15).reverse(),
     weeklyScorecard: (kv['paper:weekly'] || []).slice(-6), // 주간 성과표(최근 6주, 화면 표시용)
@@ -267,6 +269,9 @@ export function maxDrop(points, state) {
 export const AI_GROUPS = [
   { market: 'krx', label: 'ETF (A 규칙 기준)', ids: ['etf_trend_v1', 'etf_trend_ai_v1', 'etf_trend_veto_v1', 'ai_solo_etf_v1'] },
   { market: 'crypto', label: '비트·이더 (C 규칙 기준)', ids: ['crypto_trend_v1', 'crypto_trend_ai_v1', 'crypto_trend_veto_v1', 'ai_solo_crypto_v1'] },
+  // 2026-12-29 #F-050: 따로 묶음 — 위 묶음에 넣으면 '모두 기록이 있는 기간'이 새 장부 시작일로 짧아진다
+  { market: 'krx', label: 'AI 모델 견줌: ETF (같은 글, 지금 모델과 바꾸기 전 모델)', ids: ['etf_trend_ai_v1', 'etf_trend_aiprev_v1'] },
+  { market: 'crypto', label: 'AI 모델 견줌: 비트·이더 (같은 글, 지금 모델과 바꾸기 전 모델)', ids: ['crypto_trend_ai_v1', 'crypto_trend_aiprev_v1'] },
 ];
 export function aiCompare(strategies, curves, byRun) {
   return AI_GROUPS.map((g) => {

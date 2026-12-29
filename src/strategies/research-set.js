@@ -199,16 +199,19 @@ export function withNewsVeto(base) {
 export const aiMultiplier = (score) => 0.75 + 0.25 * Math.max(-1, Math.min(1, score));
 // opts.disc (2026-11-24): 같은 규칙, 같은 AI 절차, 입력에 DART 공시 제목만 더한 점수(signals 'ai_score_disc')를 쓰는 쌍둥이
 // opts.nl (2026-11-24 #F-011 ①): 같은 절차, 입력에 뉴스레터(어피티 머니레터) 앞부분만 더한 점수(signals 'ai_score_nl')를 쓰는 쌍둥이
+// opts.prev (2026-12-29 #F-050): 같은 글을 바꾸기 전 모델이 매긴 점수(signals 'ai_score_prev')를 쓰는 쌍둥이
 export function withAiScale(base, opts = {}) {
-  const disc = !!opts.disc, nl = !disc && !!opts.nl, tag = disc ? 'disc' : nl ? 'nl' : '', key = disc ? 'aiDisc' : nl ? 'aiNl' : 'ai';
+  const disc = !!opts.disc, nl = !disc && !!opts.nl, prev = !disc && !nl && !!opts.prev, tag = disc ? 'disc' : nl ? 'nl' : prev ? 'prev' : '', key = disc ? 'aiDisc' : nl ? 'aiNl' : prev ? 'aiPrev' : 'ai';
   return {
     ...base,
-    id: `${base.family}_ai${tag}_v${base.version}`, family: `${base.family}_ai${tag}`, overlayOf: base.id, aiOverlay: true, ...(disc ? { aiDisclosure: true } : {}), ...(nl ? { aiNewsletter: true } : {}),
-    name: `${base.name} + AI 판단(${disc ? '공시 포함, ' : nl ? '뉴스레터 포함, ' : ''}비중 조절)`, researchOnly: true,
+    id: `${base.family}_ai${tag}_v${base.version}`, family: `${base.family}_ai${tag}`, overlayOf: base.id, aiOverlay: true, ...(disc ? { aiDisclosure: true } : {}), ...(nl ? { aiNewsletter: true } : {}), ...(prev ? { aiPrevModel: true } : {}),
+    name: `${base.name} + AI 판단(${disc ? '공시 포함, ' : nl ? '뉴스레터 포함, ' : prev ? '바꾸기 전 모델, ' : ''}비중 조절)`, researchOnly: true,
     description: disc
       ? `${base.description} (공시 비교 장부: 'AI 판단' 장부와 같은 절차인데 AI가 읽는 자료에 전자공시(DART) 제목만 더함 — 공시가 판단을 낫게 하는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음. 11-24 15:37~(뉴스레터 쌍둥이 분리 전)에는 뉴스레터도 섞여 들어갔음.)`
       : nl
         ? `${base.description} (뉴스레터 비교 장부: 'AI 판단' 장부와 같은 절차인데 AI가 읽는 자료에 뉴스레터(어피티 머니레터) 앞부분만 더함 — 뉴스레터가 판단을 낫게 하는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음.)`
+        : prev
+          ? `${base.description} (모델 비교 장부: 'AI 판단' 장부와 같은 글을 2026-12-29까지 쓰던 AI 모델이 읽고 매긴 점수로 움직임 — 모델을 바꾼 것이 나았는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음.)`
         : `${base.description} (AI 비교 장부: 하루 한 번 AI가 뉴스·지표를 읽고 매긴 점수(-1~+1)로 새로 사는 양만 0.5~1배로 줄임. AI가 혼자 매수·매도를 만들지 않음.)`,
     decide(ctx) {
       const d = base.decide(ctx);
@@ -221,7 +224,7 @@ export function withAiScale(base, opts = {}) {
         const a = ctx.signals[key]?.[s];
         const mult = a ? aiMultiplier(a.score) : 0.5;
         targets[s] = cur + (w - cur) * mult;
-        reasons[s] = `${reasons[s] || ''} · AI 판단${disc ? '(공시 포함)' : nl ? '(뉴스레터 포함)' : ''} ${a ? `점수 ${a.score.toFixed(2)} → ${mult.toFixed(2)}배${a.reason ? ` (${a.reason})` : ''}` : '결과 없음 → 안전하게 0.5배'}`;
+        reasons[s] = `${reasons[s] || ''} · AI 판단${disc ? '(공시 포함)' : nl ? '(뉴스레터 포함)' : prev ? '(바꾸기 전 모델)' : ''} ${a ? `점수 ${a.score.toFixed(2)} → ${mult.toFixed(2)}배${a.reason ? ` (${a.reason})` : ''}` : '결과 없음 → 안전하게 0.5배'}`;
       }
       return { ...d, targets, reasons };
     },
@@ -235,5 +238,7 @@ export const etfTrendAiV1 = withAiScale(etfTrendV1);
 export const cryptoTrendAiV1 = withAiScale(cryptoTrendV1);
 export const etfTrendAiDiscV1 = withAiScale(etfTrendV1, { disc: true });
 export const etfTrendAiNlV1 = withAiScale(etfTrendV1, { nl: true });
+export const etfTrendAiPrevV1 = withAiScale(etfTrendV1, { prev: true });
+export const cryptoTrendAiPrevV1 = withAiScale(cryptoTrendV1, { prev: true });
 
-export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1];
+export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1, etfTrendAiPrevV1, cryptoTrendAiPrevV1];
