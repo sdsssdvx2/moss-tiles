@@ -211,7 +211,7 @@ export function withAiScale(base, opts = {}) {
       : nl
         ? `${base.description} (뉴스레터 비교 장부: 'AI 판단' 장부와 같은 절차인데 AI가 읽는 자료에 뉴스레터(어피티 머니레터) 앞부분만 더함 — 뉴스레터가 판단을 낫게 하는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음.)`
         : prev
-          ? `${base.description} (모델 비교 장부: 'AI 판단' 장부와 같은 글을 2026-12-29까지 쓰던 AI 모델이 읽고 매긴 점수로 움직임 — 모델을 바꾼 것이 나았는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음.)`
+          ? `${base.description} (모델 비교 장부: 'AI 판단' 장부와 같은 글을 바꾸기 전 AI 모델이 읽고 매긴 점수로 움직임 — 모델을 바꾼 것이 나았는지 보는 비교용. 새로 사는 양만 0.5~1배로 줄이고, AI가 혼자 매수·매도를 만들지 않음.)`
         : `${base.description} (AI 비교 장부: 하루 한 번 AI가 뉴스·지표를 읽고 매긴 점수(-1~+1)로 새로 사는 양만 0.5~1배로 줄임. AI가 혼자 매수·매도를 만들지 않음.)`,
     decide(ctx) {
       const d = base.decide(ctx);
@@ -238,7 +238,5 @@ export const etfTrendAiV1 = withAiScale(etfTrendV1);
 export const cryptoTrendAiV1 = withAiScale(cryptoTrendV1);
 export const etfTrendAiDiscV1 = withAiScale(etfTrendV1, { disc: true });
 export const etfTrendAiNlV1 = withAiScale(etfTrendV1, { nl: true });
-export const etfTrendAiPrevV1 = withAiScale(etfTrendV1, { prev: true });
-export const cryptoTrendAiPrevV1 = withAiScale(cryptoTrendV1, { prev: true });
 
-export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1, etfTrendAiPrevV1, cryptoTrendAiPrevV1];
+export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1];
