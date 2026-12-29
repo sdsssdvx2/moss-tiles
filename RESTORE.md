@@ -55,10 +55,11 @@ node tools/ledger.mjs check <파일>
    | 이름 | 어디에 | 무엇 |
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | Secrets | Cloudflare에서 만든 API 토큰. 권한은 Workers Scripts 편집, D1 편집, Workers AI 읽기, Account Settings 읽기 |
-   | `CF_ACCOUNT_ID` | Variables와 Secrets 둘 다 | Cloudflare 계정 번호 |
-   | `D1_ID` | Variables와 Secrets 둘 다 | 1번에서 나온 번호 |
+   | `CF_ACCOUNT_ID` | Secrets(Variables에는 넣지 않음) | Cloudflare 계정 번호 |
+   | `D1_ID` | Secrets(Variables에는 넣지 않음) | 1번에서 나온 번호 |
+   | `DEPLOY_ENABLED` | Variables | `true` |
 
-   Variables가 비어 있으면 배포가 **오류 없이 건너뛰어집니다**. Secrets에도 넣어야 공개 실행 기록에서 가려집니다.
+   `DEPLOY_ENABLED`가 `true`가 아니면 배포가 **오류 없이 건너뛰어집니다**. 두 번호를 Variables에 넣으면 공개 실행 기록에 그대로 남습니다.
 4. Actions → `deploy` → Run workflow. 시험, 표 만들기, 배포가 차례로 돕니다.
 5. Worker 비밀값을 넣습니다: `npx -y wrangler@4.152.0 secret put <이름> --name family-invest-paper-v2`.
 

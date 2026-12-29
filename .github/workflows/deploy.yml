@@ -1,7 +1,8 @@
 # Deploys the paper bot when engine code changes on main. Secrets never appear in this repo:
 #   secret   CLOUDFLARE_API_TOKEN  (Workers Scripts:Edit, D1:Edit, Workers AI:Read, Account Settings:Read)
-#   variable CF_ACCOUNT_ID, D1_ID  (identifiers; needed for the job condition below)
-#   optional secrets CF_ACCOUNT_ID, D1_ID  (same values; used first, so GitHub masks them in the public run log)
+#   secrets  CF_ACCOUNT_ID, D1_ID  (identifiers; secrets so GitHub masks them in the public run log)
+#   variable DEPLOY_ENABLED = true (switch for the job condition below. Never put an identifier in that condition:
+#            GitHub writes the evaluated condition, values included, into the public run log)
 # Existing Worker secrets (password, Telegram, KRX key) are kept by wrangler deploy.
 name: deploy
 on:
@@ -14,12 +15,12 @@ permissions:
 concurrency: { group: deploy, cancel-in-progress: false }
 jobs:
   deploy:
-    if: ${{ vars.CF_ACCOUNT_ID != '' && vars.D1_ID != '' }}
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # CLOUDFLARE_API_TOKEN is given only to the two wrangler steps below, so npm install scripts and tests never see it.
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || vars.CF_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v7
@@ -31,8 +32,9 @@ jobs:
       - name: Unit tests again with the clock of the next weekly run
         run: FAKE_NOW="$(date -u -d 'next saturday 20:20' +%FT%TZ)" node --import "$PWD/test/fake-clock.mjs" --test test/*.test.mjs
       - name: Build deploy config
-        env: { D1_ID: '${{ secrets.D1_ID || vars.D1_ID }}' }
+        env: { D1_ID: '${{ secrets.D1_ID }}' }
         run: |
+          test -n "$D1_ID" && test -n "$CLOUDFLARE_ACCOUNT_ID"
           sed -e "s/__D1_DATABASE_ID__/${D1_ID}/" -e '/"\$schema"/d' wrangler.jsonc > wrangler.deploy.jsonc
           grep -qF -- "$D1_ID" wrangler.deploy.jsonc
       - name: Apply D1 migrations

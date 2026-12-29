@@ -9,7 +9,7 @@
 ## 2. 운영 브랜치와 배포 방식
 
 - 기본 브랜치이자 운영 브랜치: `main` (GitHub 저장소 설정 `default_branch`, 공개 저장소).
-- `deploy` 워크플로(`.github/workflows/deploy.yml`): `main`에 push하면서 바뀐 파일이 `src/**`, `migrations/**`, `wrangler.jsonc`, `.github/workflows/deploy.yml` 중 하나일 때, 또는 수동 실행(workflow_dispatch) 때 돈다. 단위 테스트 → `wrangler.jsonc`의 `__D1_DATABASE_ID__`를 `vars.D1_ID`로 바꾼 `wrangler.deploy.jsonc` 생성 → `wrangler@4.152.0 d1 migrations apply DB --remote` → `wrangler@4.152.0 deploy`. 저장소 변수 `CF_ACCOUNT_ID`, `D1_ID`가 비어 있으면 잡을 건너뛴다.
+- `deploy` 워크플로(`.github/workflows/deploy.yml`): `main`에 push하면서 바뀐 파일이 `src/**`, `migrations/**`, `wrangler.jsonc`, `.github/workflows/deploy.yml` 중 하나일 때, 또는 수동 실행(workflow_dispatch) 때 돈다. 단위 테스트 → `wrangler.jsonc`의 `__D1_DATABASE_ID__`를 `secrets.D1_ID`로 바꾼 `wrangler.deploy.jsonc` 생성 → `wrangler@4.152.0 d1 migrations apply DB --remote` → `wrangler@4.152.0 deploy`. 저장소 변수 `DEPLOY_ENABLED`가 `true`가 아니면 잡을 건너뛴다(번호를 조건에 쓰면 공개 실행 기록에 값이 남아 2026-12-29에 바꿈).
 - `weekly` 워크플로(`.github/workflows/weekly.yml`): 매주 토 20:17 UTC(일 05:17 KST) 또는 수동 실행. 단위 테스트 → 백테스트 연구 → 결과 파일을 `moss-bot` 이름으로 `main`에 직접 커밋·push(`contents: write`).
 - 운영 Worker는 `RESEARCH_URL`(이 저장소 `main`의 `backtest/results/import.json` raw 주소)을 6시간마다 읽어 새 결과를 반영한다(`wrangler.jsonc` vars, `src/jobs/research-pull.js`). 그래서 `main`의 `backtest/results/import.json`이 바뀌면 배포 없이도 운영 상태가 바뀐다.
 - Cron 트리거: `*/10 * * * *` 하나(`wrangler.jsonc`).
@@ -57,9 +57,9 @@ GitHub Actions
 | 이름 | 종류 | 어디서 쓰는지 |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | secret | D1 마이그레이션·배포 단계(`deploy.yml`) |
-| `CF_ACCOUNT_ID` | variable | `CLOUDFLARE_ACCOUNT_ID`로 전달(`deploy.yml`) |
-| `D1_ID` | variable | `wrangler.deploy.jsonc`의 D1 ID(`deploy.yml`) |
-| `CF_ACCOUNT_ID`, `D1_ID` | secret(선택) | 위 두 변수와 같은 값. 있으면 먼저 쓰고, GitHub가 공개 실행 기록에서 가린다(`deploy.yml`). 변수는 작업 실행 조건에 쓰므로 그대로 둔다 |
+| `CF_ACCOUNT_ID` | secret | `CLOUDFLARE_ACCOUNT_ID`로 전달(`deploy.yml`) |
+| `D1_ID` | secret | `wrangler.deploy.jsonc`의 D1 ID(`deploy.yml`) |
+| `DEPLOY_ENABLED` | variable | `true`일 때만 배포 작업이 돈다(`deploy.yml`). 두 번호는 변수로 두지 않는다 — 공개 실행 기록에 남는다 |
 
 Worker 바인딩·vars (`wrangler.jsonc`)
 
