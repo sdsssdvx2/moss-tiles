@@ -68,18 +68,32 @@ export function calibrationLines(sc) {
   return L;
 }
 
-/** 하루 한 번 성적표를 다시 계산해 kv 'ai:scorecard'에 저장. 반환: 최신 성적표(없으면 이전 것). */
+/** 본 점수를 낸 모델이 바뀐 날들. 기록을 시작하기 전(2026-11-16~)에는 gpt-oss-120b였다. */
+export const MODEL_LOG_SEED = Object.freeze([{ t: 1794762000, model: 'gpt-oss-120b' }]);
+export const modelLog = (kv) => (Array.isArray(kv['ai:models']) && kv['ai:models'].length ? kv['ai:models'] : MODEL_LOG_SEED);
+
+/**
+ * 하루 한 번 성적표를 다시 계산해 kv 'ai:scorecard'에 저장. 반환: 최신 성적표(없으면 이전 것).
+ * 2026-12-29 (#F-050): '네 지난 성적'에 남의 성적이 섞이지 않게 지금 모델이 맡은 날부터만 센다. 바꾸기 전 모델은 바꾸기 전 점수 + 같은 글로 계속 낸 점수(ai_score_prev)로 따로 센다(prev).
+ */
 export async function scorecardTask(env, kv, now, syms) {
   const prev = kv['ai:scorecard'] || null;
-  if (prev && (prev.at || 0) > now - DAY) return prev;
-  const { results: sig } = await env.DB.prepare(`SELECT sym, t, value, note FROM signals WHERE kind = 'ai_score' AND t >= ? AND sym IN (${syms.map(() => '?').join(',')})`).bind(now - 60 * DAY, ...syms).all();
+  const log = modelLog(kv), cur = log.at(-1), since = log.length > 1 ? cur.t : 0;
+  if (prev && (prev.at || 0) > now - DAY && (prev.since || 0) === since) return prev;
+  const { results: sig } = await env.DB.prepare(`SELECT sym, t, kind, value, note FROM signals WHERE kind IN ('ai_score', 'ai_score_prev') AND t >= ? AND sym IN (${syms.map(() => '?').join(',')})`).bind(now - 60 * DAY, ...syms).all();
   const closes = {};
   for (const [market, list] of [['krx', syms.filter((s) => !s.startsWith('KRW-'))], ['crypto', syms.filter((s) => s.startsWith('KRW-'))]]) {
     if (!list.length) continue;
     const { results } = await env.DB.prepare(`SELECT sym, t, c FROM candles WHERE market = ? AND tf = '1d' AND sym IN (${list.map(() => '?').join(',')}) AND t >= ? ORDER BY sym, t`).bind(market, ...list, now - 70 * DAY).all();
     for (const r of results) (closes[r.sym] ||= []).push({ t: r.t, c: r.c });
   }
-  const sc = { ...scoreJudgments(sig, closes, { now }), at: now };
+  const sc = { ...scoreJudgments(sig.filter((s) => s.kind === 'ai_score' && s.t >= since), closes, { now }), at: now, since, model: cur.model };
+  if (since) {
+    const { scored: _s, ...old } = scoreJudgments(sig.filter((s) => (s.kind === 'ai_score') === (s.t < since)), closes, { now });
+    // 같은 날들만 견준 것: 바꾼 뒤 두 모델이 같은 글을 읽은 구간
+    const { scored: _p, ...same } = scoreJudgments(sig.filter((s) => s.kind === 'ai_score_prev' && s.t >= since), closes, { now });
+    sc.prev = { ...old, model: log.at(-2).model, same: { n: same.n, nDir: same.nDir, hit: same.hit, ic: same.ic } };
+  }
   kv['ai:scorecard'] = sc;
   await env.DB.batch([kvSetStmt(env.DB, 'ai:scorecard', sc)]);
   return sc;

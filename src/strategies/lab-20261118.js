@@ -155,7 +155,8 @@ function aiSolo({ id, name, market, universe, benchSym, risk, weekly, bond }) {
       for (const sym of universe.filter((s) => s !== bond)) {
         const a = ctx.signals.ai?.[sym];
         const cur = ctx.weights[sym] || 0;
-        if (!a) { targets[sym] = cur; eq += cur; reasons[sym] = `${symName(sym)}: AI 결과 없음 → 새로 사지 않고 그대로`; continue; }
+        // 2026-12-29: 실패한 차례에는 -1 점수가 저장되므로(ai.js) 그것도 '결과 없음'으로 봐야 위의 '강제 매도 없음'이 지켜진다
+        if (!a || String(a.reason || '').startsWith('AI 결과 없음')) { targets[sym] = cur; eq += cur; reasons[sym] = `${symName(sym)}: AI 결과 없음 → 새로 사지 않고 그대로`; continue; }
         const w = aiSoloWeight(a.score);
         targets[sym] = w; eq += w;
         reasons[sym] = `${symName(sym)}: AI 점수 ${a.score.toFixed(2)} → 비중 ${Math.round(w * 100)}%${a.reason ? ` (${a.reason})` : ''}`;

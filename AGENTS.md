@@ -68,7 +68,7 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 | `DB` (D1), `AI` (Workers AI) | 전체 / AI 판단·Q&A |
 | `COLLECT_ENABLED`, `ALLOW_UNOFFICIAL_NAVER`, `DATA_TASKS_PER_TICK`, `KRX_BACKFILL_YEARS`, `CRYPTO_BACKFILL_DAYS` | 시세 수집(`src/jobs/collect.js`, `src/api.js`) |
 | `NEWS_VETO_PROVIDER` | 뉴스 거부권(`src/jobs/paper.js`) |
-| `AI_PROVIDER`, `AI_MODEL`, `AI_FALLBACK_MODELS`, `AI_SAMPLES`, `AI_CROSS_MODEL`, `ASK_DAILY_MAX` | AI 판단·Q&A(`src/jobs/ai.js`, `src/jobs/ask.js`) |
+| `AI_PROVIDER`, `AI_MODEL`, `AI_FALLBACK_MODELS`, `AI_SAMPLES`, `AI_CROSS_MODEL`, `AI_CROSS_MODE`, `ASK_DAILY_MAX` | AI 판단·Q&A(`src/jobs/ai.js`, `src/jobs/ask.js`) |
 | `LOG_TICKS` | 틱 로그(`src/worker.js`) |
 | `MARKET_SIGNALS_ENABLED`, `MARKET_SIGNALS_JSON` | 코인 시장 신호(`src/data/market-signals.js`) |
 | `RESEARCH_URL` | 주간 연구 결과 읽기(`src/jobs/research-pull.js`) |

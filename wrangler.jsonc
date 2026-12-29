@@ -15,9 +15,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Workers AI (free 10k neurons/day, no key). AI 판단 job: 4 runs/day × (2 same-prompt samples + 1 cross-model sample).
-  // + 읽기 전용 Q&A 하루 최대 30회(≈100~160 neurons/회, 추정). 합계 추정 ≈ 2k + 최대 4.8k < 10k.
-  // gpt-oss-120b = 31,818 neurons/M input + 68,182/M output → ≈120-150 neurons/call → ≈1.0-1.3k neurons/day.
+  // Workers AI (free 10k neurons/day, no key — 계정 전체가 나눠 쓰는 몫이라 다른 사이트가 다 쓰는 날이 있다: 12-23·24·29).
+  // 2026-12-29 (#F-050) 실제 글 길이(약 3천 토큰 넣고 340 받음)로 셈: gpt-oss-120b(31,818/M in + 68,182/M out) ≈ 125/번.
+  // 하루 = (본 판단 4 + 공시·뉴스레터 쌍둥이 4) × 두 번 ≈ 2k (전 약 2.8k). 읽기 전용 Q&A는 물을 때만.
   "ai": { "binding": "AI" },
   "triggers": {
     // Free plan: max 5 cron triggers per account. We use 1: every 10 minutes a small unit of work
@@ -35,11 +35,12 @@
     "CRYPTO_BACKFILL_DAYS": "1100",
     "NEWS_VETO_PROVIDER": "ai",
     "AI_PROVIDER": "workers-ai",
+    // 2026-12-29 (#F-050): 못 받으면 낮은 모델(llama-4-scout·glm-4.7-flash)로 대신 정하지 않고 쉬었다가 같은 모델로 다시(1→2→4→6시간).
     "AI_MODEL": "@cf/openai/gpt-oss-120b",
-    "AI_FALLBACK_MODELS": "@cf/meta/llama-4-scout-17b-16e-instruct,@cf/zai-org/glm-4.7-flash",
+    "AI_FALLBACK_MODELS": "",
     "AI_SAMPLES": "2",
-    // 다른 무료 모델 교차 판단: auto = 목록의 다음 모델 1회(엇갈린 종목은 점수 절반), off = 끔
-    "AI_CROSS_MODEL": "auto",
+    // 견줘 보는 모델: off = 안 씀(2026-12-29부터, 낮은 모델이 점수를 반으로 줄이지 않게), 모델 이름 = 그 모델. AI_CROSS_MODE: record = 기록만, shrink = 엇갈린 종목은 점수 절반
+    "AI_CROSS_MODEL": "off",
     // 연구실에게 물어보기(읽기 전용 Q&A): 하루에 AI로 답하는 횟수 상한. 넘으면 AI 없이 저장된 기록으로 답함
     "ASK_DAILY_MAX": "30",
     "LOG_TICKS": "false",
