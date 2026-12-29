@@ -44,22 +44,6 @@ export function textOf(out) {
   return typeof r === 'string' ? r : JSON.stringify(r);
 }
 
-/**
- * 같은 모델을 다른 곳에서(2026-12-29 #F-050): Cloudflare 하루 무료 몫은 다른 사이트들과 나눠 써서 바닥나는 날이 있다(12-23·24·29).
- * 그때 낮은 모델이 아니라 똑같은 공개 모델을 Groq 무료로 부른다. 비밀값 GROQ_API_KEY가 없으면 아무 일도 안 함(쉬었다 다시).
- */
-export const GROQ_SAME = Object.freeze({ '@cf/qwen/qwen3.8-27b': 'qwen/qwen3.8-27b', '@cf/openai/gpt-oss-120b': 'openai/gpt-oss-120b' });
-async function runModel(env, model, body, fetcher) {
-  try { return { out: await env.AI.run(model, body), via: '' }; } catch (e) {
-    const id = GROQ_SAME[model];
-    if (!id || !env.GROQ_API_KEY) throw e;
-    const why = String(e?.message || e).slice(0, 30);
-    const res = await fetcher('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` }, body: JSON.stringify({ model: id, ...body }) });
-    if (!res.ok) throw new Error(`${why} / groq HTTP_${res.status}`);
-    return { out: await res.json(), via: `groq로 받음(${why})` };
-  }
-}
-
 async function callModel(env, prompt0, fetcher, onlyModel = null) {
   const prompt = String(prompt0).toWellFormed(); // 글자 수로 자른 이모지 반쪽이 남으면 요청이 통째로 거절됨(8006, 12-16~18 뉴스레터 비교 4번)
   const messages = [{ role: 'system', content: 'Reply with a single JSON object only. No markdown, no explanation.' }, { role: 'user', content: prompt }];
@@ -78,8 +62,7 @@ async function callModel(env, prompt0, fetcher, onlyModel = null) {
     for (const temperature of [0, 0.3]) {
       try {
         // reasoning models spend tokens thinking before the answer: generous cap, and low effort where supported
-        const { out, via } = await runModel(env, model, { messages, temperature, max_tokens: 3000, ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}) }, fetcher);
-        if (via) notes.push(`${modelName(model)}:${via}`);
+        const out = await env.AI.run(model, { messages, temperature, max_tokens: 3000, ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}) });
         const text = textOf(out);
         const pr = text ? parseAiResponse(text) : null;
         if (pr && (Object.keys(pr.scores).length || Object.keys(pr.veto).length)) return { model, text, note: notes.join('; ') };

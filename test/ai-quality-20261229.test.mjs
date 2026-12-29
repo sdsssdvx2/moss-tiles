@@ -116,14 +116,3 @@ test('성적표: 모델을 바꾼 날부터만 "네 성적"으로 세고, 바꾸
   const one = await scorecardTask({ DB }, {}, T, ['KRW-BTC']); // 바꾼 적이 없으면 예전처럼 모두 셈
   assert.equal(one.prev, undefined); assert.ok(one.n > 25);
 });
-
-test('Cloudflare 몫이 끝나면 똑같은 모델만 Groq로, 열쇠가 없거나 다른 모델이면 쉰다', async () => {
-  const sent = []; const fetcher = async (url, o) => { sent.push([url, JSON.parse(o.body).model]); return { ok: true, json: async () => ({ choices: [{ message: { content: good(0.3) } }] }) }; };
-  const mk = (model, key) => ({ ...env0(async () => { throw new Error('4006: you have used up your daily free allocation'); }), AI_MODEL: model, ...(key ? { GROQ_API_KEY: 'k' } : {}) });
-  const kv = {}, e1 = mk('@cf/qwen/qwen3.8-27b', true);
-  await aiTask(e1, kv, NOW, { fetcher });
-  assert.deepEqual(sent, [['https://api.groq.com/openai/v1/chat/completions', 'qwen/qwen3.8-27b']]);
-  assert.equal(kv['ai:last'].model, 'qwen3.8-27b'); assert.match(e1.DB.raw.prepare('SELECT note FROM ai_audit').get().note, /groq로 받음/);
-  for (const e of [mk('@cf/qwen/qwen3.8-27b', false), mk('@cf/meta/llama-4-scout-17b-16e-instruct', true)]) { const k = {}; await aiTask(e, k, NOW, { fetcher }); assert.equal(k['ai:last'].ok, false); }
-  assert.equal(sent.length, 1);
-});

@@ -83,7 +83,6 @@ Worker 바인딩·vars (`wrangler.jsonc`)
 | `DART_API_KEY` | 공시(`src/data/feeds.js`) |
 | `EXPORT_TOKEN`, `IMPORT_TOKEN`, `INGEST_TOKEN` | 기계용 API `/api/signals`, `/api/import`·`/api/research-state`, `/api/ingest`(`src/worker.js`) |
 | `AI_ENDPOINT`, `AI_API_KEY` | 외부 OpenAI 호환 AI(`src/jobs/ai.js`, `src/jobs/ask.js`) |
-| `GROQ_API_KEY` | Cloudflare 무료 몫이 끝난 날 똑같은 모델을 Groq로 부를 때(없으면 쉬었다 다시, `src/jobs/ai.js`) |
 | `FAMILY_FOLLOW` | `off`면 가족 계좌가 따를 전략을 저절로 정하지 않음(`src/jobs/lifecycle.js`) |
 | `KRX_OPENAPI_END` | KRX 공식 API가 끝나는 날을 바꿀 때(없으면 코드의 날짜, `src/jobs/collect.js`) |
 | `FEEDS_ENABLED`, `ALLOC_JSON`, `GATES_JSON`, `KRX_NAV_BACKFILL_YEARS`, `PAPER_STEPS_PER_TICK`, `OVERVIEW_CACHE_IN_TICK`, `D1_READ_SOFT`, `D1_READ_HARD` | 동작 조절(`src/jobs/*.js`, `src/worker.js`) |
