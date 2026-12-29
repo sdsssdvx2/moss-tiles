@@ -270,6 +270,9 @@ export function maxDrop(points, state) {
 export const AI_GROUPS = [
   { market: 'krx', label: 'ETF (A 규칙 기준)', ids: ['etf_trend_v1', 'etf_trend_ai_v1', 'etf_trend_veto_v1', 'ai_solo_etf_v1'] },
   { market: 'crypto', label: '비트·이더 (C 규칙 기준)', ids: ['crypto_trend_v1', 'crypto_trend_ai_v1', 'crypto_trend_veto_v1', 'ai_solo_crypto_v1'] },
+  // 2026-12-29 #F-050: 따로 묶음 — 위 묶음에 넣으면 '모두 기록이 있는 기간'이 새 장부 시작일로 짧아진다
+  { market: 'krx', label: 'AI 모델 견줌: ETF (같은 글, 지금 모델과 바꾸기 전 모델. 시작한 날이 달라 참고만)', ids: ['etf_trend_ai_v1', 'etf_trend_aiprev_v1'] },
+  { market: 'crypto', label: 'AI 모델 견줌: 비트·이더 (같은 글, 지금 모델과 바꾸기 전 모델. 시작한 날이 달라 참고만)', ids: ['crypto_trend_ai_v1', 'crypto_trend_aiprev_v1'] },
 ];
 export function aiCompare(strategies, curves, byRun) {
   return AI_GROUPS.map((g) => {
