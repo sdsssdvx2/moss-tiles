@@ -182,7 +182,7 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),
     aiScorecard: kv['ai:scorecard'] ? (({ scored, ...x }) => x)(kv['ai:scorecard']) : null,
-    aiCross: kv['ai:cross'] && kv['ai:cross'].at > now - 2 * 86400 ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at, record: crossRecordOnly(env) } : null,
+    aiCross: kv['ai:cross'] && kv['ai:cross'].at > now - 2 * 86400 && String(env.AI_CROSS_MODEL) !== 'off' ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at, record: crossRecordOnly(env) } : null,
     aiLast: kv['ai:last'] || null, // 2026-12-29 #F-050: 지금 점수를 낸 모델(못 받았으면 쉬는 중)
     aiModels: Array.isArray(kv['ai:models']) ? kv['ai:models'].slice(-6) : [],
     ask: { ai: aiConfigured(env) },
