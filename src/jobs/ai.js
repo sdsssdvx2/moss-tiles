@@ -10,11 +10,19 @@ import { DAY, HOUR } from '../core/calendar.js';
 import { symName, KRX_STOCKS, CRYPTO_CORE } from '../config.js';
 import { sma } from '../core/indicators.js';
 import { realizedVol } from '../strategies/common.js';
-import { scorecardTask, calibrationLines, modelLog } from './ai-scorecard.js';
+import { scorecardTask, calibrationLines, modelLog, MODEL_LOG_SEED } from './ai-scorecard.js';
 
 export const AI_SYMBOLS = ['278530', '379800', 'KRW-BTC', 'KRW-ETH'];
 // Free-plan models verified 2026-11-16 (deepseek-v4.x needs Workers Paid → 5035). gpt-oss with low reasoning ≈ 22 neurons/call.
-export const DEFAULT_WORKERS_AI_MODELS = ['@cf/openai/gpt-oss-120b', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/zai-org/glm-4.7-flash'];
+// 2026-12-29 (#F-050): 예비로 두던 작은 모델 둘(llama-4-scout, glm-4.7-flash)은 뺌 — 못 받으면 쉬었다 같은 모델로 다시.
+export const DEFAULT_WORKERS_AI_MODELS = ['@cf/openai/gpt-oss-120b'];
+// 생각하는 모델은 Cloudflare 기본값이 '가장 길게'(qwen3.8은 xhigh)라 토큰을 몇 배로 쓴다 → 짧게로 맞춤
+export const effortOf = (model) => (/gpt-oss|qwen3\.8/.test(model) ? { reasoning_effort: 'low' } : {});
+const AI_CALL_TIMEOUT_MS = 80_000; // 답이 안 오면 회차 전체(뒤의 장부 계산)가 멈추지 않게
+export function withTimeout(p, ms = AI_CALL_TIMEOUT_MS) {
+  let h; const t = new Promise((_, no) => { h = setTimeout(() => no(new Error('TIMEOUT')), ms); });
+  return Promise.race([p, t]).finally(() => clearTimeout(h));
+}
 const useEndpoint = (env) => !!(env.AI_ENDPOINT && env.AI_API_KEY && env.AI_MODEL);
 const useBinding = (env) => !!(env.AI && typeof env.AI.run === 'function') && String(env.AI_PROVIDER || 'workers-ai') !== 'off';
 export const aiConfigured = (env) => useEndpoint(env) || useBinding(env);
@@ -27,6 +35,8 @@ export const aiLabel = (env) => (aiConfigured(env) ? `${useEndpoint(env) ? '' : 
 export const AI_INTERVAL = 6 * HOUR; // 4 calls/day ≈ 2k of the 10k free neurons
 // 2026-12-29 (#F-050): 못 받으면 낮은 모델로 확정하지 않고 쉬었다가 한 시간마다 같은 급으로 다시. 그동안 점수는 안전 쪽(-1·새 매수 보류) 그대로.
 export const AI_RETRY = HOUR;
+/** 실패가 이어지면 다시 묻는 간격을 1 → 2 → 4 → 6시간으로 벌린다(깨진 답도 무료 몫을 쓰고, 그 몫은 계정 전체가 나눠 씀). */
+export const retryGap = (fails) => Math.min(AI_INTERVAL, AI_RETRY * 2 ** Math.max(0, (fails || 1) - 1));
 export const aiFailedLast = (kv) => (kv['ai:at'] || 0) > (kv['ai:okAt'] || 0);
 export const modelName = (m) => String(m || '').split('/').pop();
 /**
@@ -44,7 +54,7 @@ export function textOf(out) {
   return typeof r === 'string' ? r : JSON.stringify(r);
 }
 
-async function callModel(env, prompt0, fetcher, onlyModel = null) {
+async function callModel(env, prompt0, fetcher, onlyModel = null, again = true) {
   const prompt = String(prompt0).toWellFormed(); // 글자 수로 자른 이모지 반쪽이 남으면 요청이 통째로 거절됨(8006, 12-16~18 뉴스레터 비교 4번)
   const messages = [{ role: 'system', content: 'Reply with a single JSON object only. No markdown, no explanation.' }, { role: 'user', content: prompt }];
   if (useEndpoint(env)) {
@@ -59,10 +69,10 @@ async function callModel(env, prompt0, fetcher, onlyModel = null) {
   const notes = []; let bad = null;
   for (const model of onlyModel ? [onlyModel] : aiModels(env)) {
     // 답이 비었거나 깨졌으면 같은 모델에 한 번 더(온도를 조금 올려 같은 깨진 답이 되풀이되지 않게). 오류(한도·시간 초과)는 바로 다음으로.
-    for (const temperature of [0, 0.3]) {
+    for (const temperature of again ? [0, 0.3] : [0]) {
       try {
         // reasoning models spend tokens thinking before the answer: generous cap, and low effort where supported
-        const out = await env.AI.run(model, { messages, temperature, max_tokens: 3000, ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}) });
+        const out = await withTimeout(env.AI.run(model, { messages, temperature, max_tokens: 3000, ...effortOf(model) }));
         const text = textOf(out);
         const pr = text ? parseAiResponse(text) : null;
         if (pr && (Object.keys(pr.scores).length || Object.keys(pr.veto).length)) return { model, text, note: notes.join('; ') };
@@ -248,9 +258,9 @@ export function pickNews(rows, max = 60) {
 export const AI_MAIN_EXCLUDED_TYPES = Object.freeze(['macro', 'onchain', 'disclosure', 'newsletter']);
 
 /** 같은 프롬프트로 판단 2표본 + 다른 무료 모델 교차 → 합친 점수. 본 AI와 공시 비교가 같은 절차를 쓴다(입력만 다르게, 2026-11-24). */
-export async function scorePipeline(env, prompt, fetcher = fetch, { twin = false } = {}) {
+export async function scorePipeline(env, prompt, fetcher = fetch, { twin = false, again = true, crossPrompt = null } = {}) {
   let text = null, note = '', model = aiModels(env)[0], bad = null;
-  try { ({ text, note, model, bad = null } = await callModel(env, prompt, fetcher)); } catch (e) { note = String(e?.message || e).slice(0, 100); }
+  try { ({ text, note, model, bad = null } = await callModel(env, prompt, fetcher, null, again)); } catch (e) { note = String(e?.message || e).slice(0, 100); }
   const p1 = text ? parseAiResponse(text) : null;
   // 2nd sample, same prompt + same model: measures judgment consistency and averages out noise.
   // Free budget: gpt-oss-120b ≈ 31.8k neurons/M in + 68.2k/M out → ≈120-150 neurons/call; 2 calls × 4 runs/day ≈ 1.2k of 10k/day.
@@ -269,7 +279,7 @@ export async function scorePipeline(env, prompt, fetcher = fetch, { twin = false
     const want = String(env.AI_CROSS_MODEL ?? 'auto');
     crossModel = want === 'off' ? null : want === 'auto' ? aiModels(env).find((m) => m !== model) || null : want;
     if (crossModel) {
-      try { ({ text: text3, note: note3 } = await callModel(env, prompt, fetcher, crossModel)); } catch (e) { note3 = String(e?.message || e).slice(0, 100); }
+      try { ({ text: text3, note: note3 } = await callModel(env, crossPrompt || prompt, fetcher, crossModel, again)); } catch (e) { note3 = String(e?.message || e).slice(0, 100); }
       p3 = text3 ? parseAiResponse(text3) : null;
       cross = consistencyOf(parsed, p3);
       if (p3 && !crossRecordOnly(env)) parsed = crossShrink(parsed, p3);
@@ -282,19 +292,33 @@ export async function aiTask(env, kv, now, { fetcher = fetch } = {}) {
   if (!aiConfigured(env)) return false;
   // 차례(ai:slot)는 6시간마다 그대로. 지난 번이 실패였으면 다음 차례를 기다리지 않고 한 시간마다 다시(#F-050 4)
   const slot = kv['ai:slot'] || kv['ai:at'] || 0, retry = slot > now - AI_INTERVAL;
-  if (retry && !(aiFailedLast(kv) && kv['ai:at'] <= now - AI_RETRY)) return false;
+  const fails = kv['ai:fails'] || 0;
+  if (retry && !(aiFailedLast(kv) && kv['ai:at'] <= now - retryGap(fails))) return false;
   kv['ai:at'] = now; if (!retry) kv['ai:slot'] = now;
+  // 부르기 전에 시각과 실패 횟수를 먼저 저장: 답을 기다리다 회차가 끊기거나 저장이 실패해도 10분마다 다시 부르지 않게(성공하면 아래에서 0으로)
+  kv['ai:fails'] = fails + 1;
+  await env.DB.batch([kvSetStmt(env.DB, 'ai:at', now), kvSetStmt(env.DB, 'ai:slot', kv['ai:slot'] || slot), kvSetStmt(env.DB, 'ai:fails', kv['ai:fails'])]);
   // 2026-11-23 (#F-002 ③): 공시(DART)·뉴스레터는 지금 AI 장부의 입력을 바꾸지 않게 뺀다 → 따로 만들 비교 장부에서만 시험(기준 불변, P6)
   // 2026-12-24부터 뉴스 60줄을 pickNews로 고른다(출처·종류는 같음). 그 전후의 AI 점수는 입력이 달라 바로 견주지 않는다
   const { results } = await env.DB.prepare(`SELECT source, sym, type, payload FROM feed_items WHERE t >= ? AND type NOT IN (${AI_MAIN_EXCLUDED_TYPES.map((x) => `'${x}'`).join(', ')}) ORDER BY t DESC LIMIT 600`).bind(now - DAY).all();
   const mctx = await marketContext(env, now);
   mctx.world = await worldLines(env, now);
   // 자기 보정: 지난 판단을 실제 결과와 대조한 성적표를 프롬프트에 되돌려 준다(하루 한 번 다시 채점)
-  try { mctx.calibration = calibrationLines(await scorecardTask(env, kv, now, AI_SYMBOLS)); } catch (_) { mctx.calibration = []; }
-  const prompt = buildPrompt(pickNews(results), AI_SYMBOLS, mctx);
-  const { text, bad, note: note0, model, p1, samples, text2, note2, p2, parsed, cons, cross, p3, text3, note3, crossModel } = await scorePipeline(env, prompt, fetcher);
+  // '네 지난 성적'은 그 모델 자신의 것만: 본 모델과 견줌 모델(바꾸기 전 모델)이 서로 남의 성적을 자기 것으로 읽지 않게
+  let crossCal = null;
+  try {
+    const sc = await scorecardTask(env, kv, now, AI_SYMBOLS);
+    if (crossRecordOnly(env)) {
+      const recs = { [sc.model || MODEL_LOG_SEED[0].model]: sc, ...(sc.prev?.model ? { [sc.prev.model]: sc.prev } : {}) };
+      mctx.calibration = calibrationLines(recs[modelName(aiModels(env)[0])]); crossCal = calibrationLines(recs[modelName(env.AI_CROSS_MODEL)]);
+    } else mctx.calibration = calibrationLines(sc);
+  } catch (_) { mctx.calibration = []; }
+  const news = pickNews(results), prompt = buildPrompt(news, AI_SYMBOLS, mctx);
+  const crossPrompt = crossCal ? buildPrompt(news, AI_SYMBOLS, { ...mctx, calibration: crossCal }) : null;
+  const { text, bad, note: note0, model, p1, samples, text2, note2, p2, parsed, cons, cross, p3, text3, note3, crossModel } = await scorePipeline(env, prompt, fetcher, { again: fails === 0, crossPrompt });
   let note = note0;
-  const stmts = [kvSetStmt(env.DB, 'ai:at', now), kvSetStmt(env.DB, 'ai:slot', kv['ai:slot'] || slot)];
+  const stmts = [];
+  if (parsed) { kv['ai:fails'] = 0; stmts.push(kvSetStmt(env.DB, 'ai:fails', 0)); }
   // 어느 모델이 낸 점수인지(화면) + 모델을 바꾼 날(성적표를 앞뒤로 나눠 읽게)
   kv['ai:last'] = { t: now, ok: !!parsed, model: parsed ? modelName(model) : null, cross: cross ? modelName(crossModel) : null, crossSkipped: !!parsed && !!crossModel && !cross };
   stmts.push(kvSetStmt(env.DB, 'ai:last', kv['ai:last']));
@@ -306,7 +330,9 @@ export async function aiTask(env, kv, now, { fetcher = fetch } = {}) {
   // 2026-12-13 (#F-025): 마지막으로 점수를 제대로 받은 때 — /health가 'AI가 며칠째 계속 실패'를 알리게(실패해도 장부는 안전 쪽으로 돎)
   if (parsed) { kv['ai:okAt'] = now; stmts.push(kvSetStmt(env.DB, 'ai:okAt', now)); } // 같은 틱의 자기 점검이 옛 값을 보지 않게
   if (cons) { const roll = rollConsistency(kv['ai:consistency'], cons, now); kv['ai:consistency'] = roll; stmts.push(kvSetStmt(env.DB, 'ai:consistency', roll)); }
-  if (cross) { const roll = { ...rollConsistency(kv['ai:cross'], cross, now), model: String(crossModel).split('/').pop() }; kv['ai:cross'] = roll; stmts.push(kvSetStmt(env.DB, 'ai:cross', roll)); }
+  if (cross) { const same = kv['ai:cross']?.main === undefined ? !crossRecordOnly(env) : kv['ai:cross'].main === modelName(model) && kv['ai:cross'].model === modelName(crossModel);
+    const roll = { ...rollConsistency(same ? kv['ai:cross'] : null, cross, now), model: modelName(crossModel), main: modelName(model) }; // 짝이 바뀌면 새로 셈
+    kv['ai:cross'] = roll; stmts.push(kvSetStmt(env.DB, 'ai:cross', roll)); }
   // Persist a complete conservative snapshot, including missing fields on partial success.
   // Historical paper replay then observes the failure only at/after this timestamp.
   const st = env.DB.prepare('INSERT OR REPLACE INTO signals (sym, t, kind, value, note) VALUES (?,?,?,?,?)');
@@ -371,11 +397,24 @@ export function newsletterLines(rows, perSrc = 2, textMax = 350) {
   return out;
 }
 
+/** 쌍둥이만 실패했을 때: 12시간을 안 기다리고 한 시간 뒤 한 번 더(같은 본 판단으로). 그래도 안 되면 다음 12시간 차례에. */
+function twinAfter(env, kv, now, mainAt, name, ok, interval) {
+  const k = `ai:${name}:fails`, fails = ok ? 0 : (kv[k] || 0) + 1, out = [];
+  if (fails !== (kv[k] || 0)) { kv[k] = fails; out.push(kvSetStmt(env.DB, k, fails)); }
+  if (fails % 2 === 1) {
+    kv[`ai:${name}:at`] = now - interval + AI_RETRY; kv[`ai:${name}:main`] = mainAt - 1;
+    out.push(kvSetStmt(env.DB, `ai:${name}:at`, kv[`ai:${name}:at`]), kvSetStmt(env.DB, `ai:${name}:main`, mainAt - 1));
+  }
+  return out;
+}
+
 /**
  * 본 AI가 못 받아 쉬는 동안: 쌍둥이도 AI를 부르지 않고 본 장부와 같은 안전 점수(-1)를 쓴다. 두 장부의 차이가 '입력'이 아니라 '고장'에서 나오지 않게.
  * 12시간 간격은 비워 두어 본 AI가 되살아난 바로 다음에 다시 채점한다.
  */
 async function twinRest(env, kv, now, mainAt, name, kind) {
+  // 본 AI가 답을 기다리다 끊겨 점수를 못 남긴 차례면 본 장부는 앞 점수를 그대로 쓰므로 쌍둥이도 건드리지 않는다
+  if (!(await env.DB.prepare("SELECT 1 AS x FROM signals WHERE kind = 'ai_score' AND t = ? LIMIT 1").bind(mainAt).first())) return false;
   kv[`ai:${name}:at`] = 0; kv[`ai:${name}:main`] = mainAt;
   const st = env.DB.prepare('INSERT OR REPLACE INTO signals (sym, t, kind, value, note) VALUES (?,?,?,?,?)');
   await env.DB.batch([kvSetStmt(env.DB, `ai:${name}:at`, 0), kvSetStmt(env.DB, `ai:${name}:main`, mainAt),
@@ -409,7 +448,7 @@ export async function aiDiscTask(env, kv, now, { fetcher = fetch } = {}) {
   } else {
     prompt = discPrompt(auditRow.prompt, lines);
     let r = null;
-    try { r = await scorePipeline(env, prompt, fetcher, { twin: true }); } catch (e) { note = String(e?.message || e).slice(0, 100); }
+    try { r = await scorePipeline(env, prompt, fetcher, { twin: true, again: !(kv['ai:disc:fails'] > 0) }); } catch (e) { note = String(e?.message || e).slice(0, 100); }
     if (r) { ({ text, model } = r); note = [r.note, r.cons ? `일관성 방향 ${Math.round(r.cons.signAgree * 100)}%` : '', r.cross ? `교차 방향 ${Math.round(r.cross.signAgree * 100)}%` : ''].filter(Boolean).join('; '); }
     ok = r?.parsed ? 1 : 0;
     for (const sym of AI_SYMBOLS) scores[sym] = r?.parsed?.scores[sym] || { score: -1, reason: 'AI 결과 없음: 신규 매수 0.5배' };
@@ -421,7 +460,7 @@ export async function aiDiscTask(env, kv, now, { fetcher = fetch } = {}) {
   const row = { at: now, mainAt, n: lines.length, ok, scores: Object.fromEntries(AI_SYMBOLS.map((s) => [s, { main: main[s]?.value ?? null, disc: scores[s]?.score ?? null }])) };
   const hist = [...(Array.isArray(kv['ai:disc:hist']) ? kv['ai:disc:hist'] : []), row].slice(-60);
   kv['ai:disc:hist'] = hist;
-  stmts.push(kvSetStmt(env.DB, 'ai:disc:hist', hist));
+  stmts.push(...twinAfter(env, kv, now, mainAt, 'disc', ok, AI_DISC_INTERVAL), kvSetStmt(env.DB, 'ai:disc:hist', hist));
   if (prompt) stmts.push(env.DB.prepare('INSERT INTO ai_audit (t, model, prompt, response, ok, note) VALUES (?,?,?,?,?,?)').bind(now, String(model || aiModels(env)[0]), `(공시 포함 비교, 공시 ${lines.length}건)\n${prompt}`.slice(0, 20000), text ? String(text).slice(0, 20000) : null, ok, `공시 비교: ${note}`.slice(0, 200)));
   await env.DB.batch(stmts);
   return true;
@@ -458,7 +497,7 @@ export async function aiNlTask(env, kv, now, { fetcher = fetch } = {}) {
   } else {
     prompt = nlPrompt(auditRow.prompt, nl);
     let r = null;
-    try { r = await scorePipeline(env, prompt, fetcher, { twin: true }); } catch (e) { note = String(e?.message || e).slice(0, 100); }
+    try { r = await scorePipeline(env, prompt, fetcher, { twin: true, again: !(kv['ai:nl:fails'] > 0) }); } catch (e) { note = String(e?.message || e).slice(0, 100); }
     if (r) { ({ text, model } = r); note = [r.note, r.cons ? `일관성 방향 ${Math.round(r.cons.signAgree * 100)}%` : '', r.cross ? `교차 방향 ${Math.round(r.cross.signAgree * 100)}%` : ''].filter(Boolean).join('; '); }
     ok = r?.parsed ? 1 : 0;
     for (const sym of AI_SYMBOLS) scores[sym] = r?.parsed?.scores[sym] || { score: -1, reason: 'AI 결과 없음: 신규 매수 0.5배' };
@@ -469,7 +508,7 @@ export async function aiNlTask(env, kv, now, { fetcher = fetch } = {}) {
   const row = { at: now, mainAt, n: nl.length, ok, scores: Object.fromEntries(AI_SYMBOLS.map((s) => [s, { main: main[s]?.value ?? null, nl: scores[s]?.score ?? null }])) };
   const hist = [...(Array.isArray(kv['ai:nl:hist']) ? kv['ai:nl:hist'] : []), row].slice(-60);
   kv['ai:nl:hist'] = hist;
-  stmts.push(kvSetStmt(env.DB, 'ai:nl:hist', hist));
+  stmts.push(...twinAfter(env, kv, now, mainAt, 'nl', ok, AI_NL_INTERVAL), kvSetStmt(env.DB, 'ai:nl:hist', hist));
   if (prompt) stmts.push(env.DB.prepare('INSERT INTO ai_audit (t, model, prompt, response, ok, note) VALUES (?,?,?,?,?,?)').bind(now, String(model || aiModels(env)[0]), `(뉴스레터 포함 비교, 뉴스레터 ${nl.length}건)\n${prompt}`.slice(0, 20000), text ? String(text).slice(0, 20000) : null, ok, `뉴스레터 비교: ${note}`.slice(0, 200)));
   await env.DB.batch(stmts);
   return true;

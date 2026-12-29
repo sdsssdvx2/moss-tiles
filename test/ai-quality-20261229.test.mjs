@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './helpers.mjs';
-import { aiTask, aiDiscTask, aiNlTask, parseAiResponse, AI_SYMBOLS, AI_INTERVAL, AI_RETRY } from '../src/jobs/ai.js';
+import { aiTask, aiDiscTask, aiNlTask, parseAiResponse, AI_SYMBOLS, AI_INTERVAL, AI_RETRY, effortOf, withTimeout } from '../src/jobs/ai.js';
 import { scorecardTask } from '../src/jobs/ai-scorecard.js';
 import { withAiScale } from '../src/strategies/research-set.js';
+import * as lab from '../src/strategies/lab-20261118.js';
 
 const NOW = 1_800_000_000;
 const good = (v = 0.2) => JSON.stringify({ scores: AI_SYMBOLS.map((sym) => ({ sym, score: v, basis: ['trend'], reason: 'r' })), veto: { krx: 'NO_VETO', crypto: 'NO_VETO' } });
@@ -115,4 +116,66 @@ test('성적표: 모델을 바꾼 날부터만 "네 성적"으로 세고, 바꾸
   assert.equal(sc.prev.model, 'old'); assert.equal(sc.prev.hit, 0); assert.ok(sc.prev.n > sc.n); assert.equal(sc.prev.same.n, sc.n);
   const one = await scorecardTask({ DB }, {}, T, ['KRW-BTC']); // 바꾼 적이 없으면 예전처럼 모두 셈
   assert.equal(one.prev, undefined); assert.ok(one.n > 25);
+});
+
+test('깨진 답이 종일 이어져도 부르는 횟수가 묶인다(1→2→4→6시간, 다시 물을 때는 한 번만)', async () => {
+  let calls = 0; const kv = {};
+  const env = env0(async () => { calls++; return { response: '깨진 답' }; });
+  for (let t = NOW; t < NOW + 86400; t += 600) await aiTask(env, kv, t);
+  assert.ok(calls <= 9, `하루 ${calls}번`); assert.ok(calls >= 5);
+});
+
+test('저장이 실패하거나 회차가 끊겨도 10분마다 다시 부르지 않는다(시각을 먼저 저장)', async () => {
+  let calls = 0;
+  const env = env0(async () => { calls++; throw new Error('x'); });
+  const real = env.DB.batch.bind(env.DB); let n = 0;
+  env.DB.batch = async (s) => { if (++n >= 2) throw new Error('D1 down'); return real(s); }; // 결과 저장만 실패
+  await assert.rejects(aiTask(env, {}, NOW));
+  const kv = Object.fromEntries(env.DB.raw.prepare('SELECT k, v FROM kv').all().map((r) => [r.k, JSON.parse(r.v)]));
+  assert.equal(kv['ai:at'], NOW);
+  assert.equal(await aiTask(env, kv, NOW + 600), false); assert.equal(calls, 1);
+  assert.equal(await aiDiscTask(env, kv, NOW + 600), false, '본 점수를 못 남긴 차례면 쌍둥이 점수도 안 건드림');
+  assert.equal(latest(env.DB, 'ai_score_disc').length, 0);
+});
+
+test('쌍둥이만 실패하면 한 시간 뒤 한 번 더, 또 안 되면 12시간 차례로', async () => {
+  let bad = false, calls = 0;
+  const env = env0(async () => { calls++; if (bad) throw new Error('3040'); return { response: good() }; });
+  env.DB.raw.prepare('INSERT INTO feed_items (source, t, sym, type, payload, fetched_at) VALUES (?,?,?,?,?,?)').run('dart', NOW - 60, '005930', 'disclosure', JSON.stringify({ corp: 'c', title: 't' }), NOW);
+  const kv = {};
+  await aiTask(env, kv, NOW); bad = true;
+  assert.equal(await aiDiscTask(env, kv, NOW + 600), true); assert.equal(latest(env.DB, 'ai_score_disc')[0], -1);
+  assert.equal(await aiDiscTask(env, kv, NOW + 1200), false);
+  const c = calls; assert.equal(await aiDiscTask(env, kv, NOW + 600 + AI_RETRY), true); assert.equal(calls, c + 1);
+  assert.equal(await aiDiscTask(env, kv, NOW + 600 + 2 * AI_RETRY), false, '두 번째 실패 뒤에는 12시간 차례');
+  const kv2 = {}; bad = false; const env2 = { ...env, DB: makeD1() };
+  env2.DB.raw.prepare('INSERT INTO feed_items (source, t, sym, type, payload, fetched_at) VALUES (?,?,?,?,?,?)').run('dart', NOW - 60, '005930', 'disclosure', JSON.stringify({ corp: 'c', title: 't' }), NOW);
+  await aiTask(env2, kv2, NOW); bad = true; await aiDiscTask(env2, kv2, NOW + 600); bad = false;
+  await aiDiscTask(env2, kv2, NOW + 600 + AI_RETRY);
+  assert.equal(latest(env2.DB, 'ai_score_disc')[0], 0.2); assert.equal(kv2['ai:disc:fails'], 0);
+});
+
+test('AI 단독 장부: 실패(-1 안전 점수)는 파는 신호가 아니라 지금 비중 유지, 진짜 -1은 0%', () => {
+  const S = Object.values(lab).find((s) => s?.aiSolo && s.market === 'crypto'), sym = S.universe[0];
+  const run = (a) => S.decide({ t: NOW, barIndex: 5, weights: { [sym]: 0.3 }, signals: { aiRequired: true, ai: { [sym]: a } } }).targets[sym];
+  assert.equal(run({ score: -1, reason: 'AI 결과 없음: 신규 매수 0.5배' }), 0.3);
+  assert.equal(run({ score: -1, reason: '하락 추세' }), 0);
+});
+
+test('생각하는 모델은 짧게 생각하기로 부르고, 답이 안 오면 시간 제한에 걸린다', async () => {
+  assert.deepEqual(effortOf('@cf/qwen/qwen3.8-27b'), { reasoning_effort: 'low' });
+  assert.deepEqual(effortOf('@cf/openai/gpt-oss-120b'), { reasoning_effort: 'low' });
+  assert.deepEqual(effortOf('@cf/meta/llama-4-scout-17b-16e-instruct'), {});
+  await assert.rejects(withTimeout(new Promise(() => {}), 20), /TIMEOUT/);
+  assert.equal(await withTimeout(Promise.resolve(3), 20), 3);
+});
+
+test('견줌 모델은 자기 성적만 읽는다(첫 차례에 남의 성적이 안 섞임)', async () => {
+  const DB = makeD1(), seen = {};
+  const env = { DB, AI_PROVIDER: 'workers-ai', AI_MODEL: 'x/new', AI_CROSS_MODEL: '@cf/openai/gpt-oss-120b', AI_CROSS_MODE: 'record', AI_SAMPLES: '1',
+    AI: { run: async (m, b) => { seen[m] = b.messages[1].content; return { response: good() }; } } };
+  const rec = { at: NOW, model: 'gpt-oss-120b', n: 50, nDir: 50, hit: 0.4, meanScore: -0.6, meanRet: 0.01, ic: 0, bySym: {} };
+  await aiTask(env, { 'ai:scorecard': rec }, NOW);
+  assert.doesNotMatch(seen['x/new'], /track record/i);
+  assert.match(seen['@cf/openai/gpt-oss-120b'], /track record/i);
 });

@@ -92,7 +92,7 @@ export async function scorecardTask(env, kv, now, syms) {
     const { scored: _s, ...old } = scoreJudgments(sig.filter((s) => (s.kind === 'ai_score') === (s.t < since)), closes, { now });
     // 같은 날들만 견준 것: 바꾼 뒤 두 모델이 같은 글을 읽은 구간
     const { scored: _p, ...same } = scoreJudgments(sig.filter((s) => s.kind === 'ai_score_prev' && s.t >= since), closes, { now });
-    sc.prev = { model: log.at(-2).model, n: old.n, nDir: old.nDir, hit: old.hit, meanScore: old.meanScore, ic: old.ic, same: { n: same.n, nDir: same.nDir, hit: same.hit, ic: same.ic } };
+    sc.prev = { ...old, model: log.at(-2).model, same: { n: same.n, nDir: same.nDir, hit: same.hit, ic: same.ic } };
   }
   kv['ai:scorecard'] = sc;
   await env.DB.batch([kvSetStmt(env.DB, 'ai:scorecard', sc)]);

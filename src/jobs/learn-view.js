@@ -24,6 +24,7 @@ export function learnLines(kv) {
     const etf = Object.entries(sc.bySym || {}).filter(([s, v]) => /^\d/.test(s) && !CASH_LIKE.has(s) && v.nDir);
     const nd = etf.reduce((a, [, v]) => a + v.nDir, 0), hit = etf.reduce((a, [, v]) => a + (v.hit || 0) * v.nDir, 0);
     L.push(`6시간마다 — AI가 매긴 점수를 7일 뒤 실제 가격과 맞춰 보고 AI에게 다시 알려 줘요: 방향이 맞은 비율 ${Math.round(sc.hit * 100)}%${nd ? `(국내 ETF만 보면 ${Math.round((hit / nd) * 100)}%)` : ''}. 비교용 계좌에만 쓰고 가족 계좌에는 안 써요`);
-  } else L.push('6시간마다 — AI가 매긴 점수를 7일 뒤 실제 가격과 맞춰 봐요: 아직 채점된 것이 없어요');
+  } else if (sc?.prev?.nDir) L.push(`6시간마다 — AI가 매긴 점수를 7일 뒤 실제 가격과 맞춰 봐요: AI를 바꾼 지 얼마 안 돼 새 AI는 아직 채점 전이에요. 바꾸기 전 AI는 방향이 맞은 비율 ${Math.round(sc.prev.hit * 100)}%였어요`);
+  else L.push('6시간마다 — AI가 매긴 점수를 7일 뒤 실제 가격과 맞춰 봐요: 아직 채점된 것이 없어요');
   return L;
 }

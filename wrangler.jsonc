@@ -35,7 +35,7 @@
     "CRYPTO_BACKFILL_DAYS": "1100",
     "NEWS_VETO_PROVIDER": "ai",
     "AI_PROVIDER": "workers-ai",
-    // 2026-12-29 (#F-050): 같은 글로 견줘 qwen3.8-27b로 바꿈(전: gpt-oss-120b). 못 받으면 낮은 모델로 대신 정하지 않고 쉬었다가 한 시간마다 다시.
+    // 2026-12-29 (#F-050): 같은 글로 견줘 qwen3.8-27b로 바꿈(전: gpt-oss-120b). 못 받으면 낮은 모델로 대신 정하지 않고 쉬었다가 다시(1→2→4→6시간).
     "AI_MODEL": "@cf/qwen/qwen3.8-27b",
     "AI_FALLBACK_MODELS": "",
     "AI_SAMPLES": "1",
