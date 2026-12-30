@@ -179,3 +179,18 @@ test('견줌 모델은 자기 성적만 읽는다(첫 차례에 남의 성적이
   assert.doesNotMatch(seen['x/new'], /track record/i);
   assert.match(seen['@cf/openai/gpt-oss-120b'], /track record/i);
 });
+
+// 2026-12-31 (#F-050 2단계): qwen3.8은 생각을 끄고 부른다(짧게로도 토큰이 5~8배) — 본 판단과 질문 답 모두, 견줌 모델은 전과 같음
+test('qwen3.8은 생각을 끄고, gpt-oss는 짧게 생각하기로 실제 호출된다', async () => {
+  const { thinkOpts } = await import('../src/jobs/ai.js');
+  assert.deepEqual(thinkOpts('@cf/qwen/qwen3.8-27b'), { chat_template_kwargs: { enable_thinking: false } });
+  assert.deepEqual(thinkOpts('@cf/openai/gpt-oss-120b'), { reasoning_effort: 'low' });
+  const DB = makeD1(), sent = {};
+  const env = { DB, AI_PROVIDER: 'workers-ai', AI_MODEL: '@cf/qwen/qwen3.8-27b', AI_CROSS_MODEL: '@cf/openai/gpt-oss-120b', AI_CROSS_MODE: 'record', AI_SAMPLES: '1',
+    AI: { run: async (m, b) => { sent[m] = b; return { response: good() }; } } };
+  await aiTask(env, {}, NOW);
+  assert.deepEqual(sent['@cf/qwen/qwen3.8-27b'].chat_template_kwargs, { enable_thinking: false });
+  assert.equal('reasoning_effort' in sent['@cf/qwen/qwen3.8-27b'], false);
+  assert.equal(sent['@cf/openai/gpt-oss-120b'].reasoning_effort, 'low');
+  assert.equal('chat_template_kwargs' in sent['@cf/openai/gpt-oss-120b'], false);
+});

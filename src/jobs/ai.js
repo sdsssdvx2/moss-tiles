@@ -18,6 +18,11 @@ export const AI_SYMBOLS = ['278530', '379800', 'KRW-BTC', 'KRW-ETH'];
 export const DEFAULT_WORKERS_AI_MODELS = ['@cf/openai/gpt-oss-120b'];
 // 생각하는 모델은 Cloudflare 기본값이 '가장 길게'(qwen3.8은 xhigh)라 토큰을 몇 배로 쓴다 → 짧게로 맞춤
 export const effortOf = (model) => (/gpt-oss|qwen3\.8/.test(model) ? { reasoning_effort: 'low' } : {});
+/**
+ * Cloudflare에 실제로 보내는 생각 설정(2026-12-31 #F-050). qwen3.8은 '짧게'로 불러도 생각 글이 1,752~2,776토큰(한 번 635~934뉴런, 36~86초)이라
+ * 아예 끈다 → 333~349토큰, 약 223뉴런, 7~16초. 같은 글의 점수는 견줌 때(Groq)와 거의 같았다(실제·시험 글 6개, 답 6/6 온전).
+ */
+export const thinkOpts = (model) => (/qwen3\.8/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : effortOf(model));
 const AI_CALL_TIMEOUT_MS = 80_000; // 답이 안 오면 회차 전체(뒤의 장부 계산)가 멈추지 않게
 export function withTimeout(p, ms = AI_CALL_TIMEOUT_MS) {
   let h; const t = new Promise((_, no) => { h = setTimeout(() => no(new Error('TIMEOUT')), ms); });
@@ -72,7 +77,7 @@ async function callModel(env, prompt0, fetcher, onlyModel = null, again = true) 
     for (const temperature of again ? [0, 0.3] : [0]) {
       try {
         // reasoning models spend tokens thinking before the answer: generous cap, and low effort where supported
-        const out = await withTimeout(env.AI.run(model, { messages, temperature, max_tokens: 3000, ...effortOf(model) }));
+        const out = await withTimeout(env.AI.run(model, { messages, temperature, max_tokens: 3000, ...thinkOpts(model) }));
         const text = textOf(out);
         const pr = text ? parseAiResponse(text) : null;
         if (pr && (Object.keys(pr.scores).length || Object.keys(pr.veto).length)) return { model, text, note: notes.join('; ') };
