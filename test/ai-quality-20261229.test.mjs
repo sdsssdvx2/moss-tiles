@@ -187,10 +187,19 @@ test('qwen3.8은 생각을 끄고, gpt-oss는 짧게 생각하기로 실제 호�
   assert.deepEqual(thinkOpts('@cf/openai/gpt-oss-120b'), { reasoning_effort: 'low' });
   const DB = makeD1(), sent = {};
   const env = { DB, AI_PROVIDER: 'workers-ai', AI_MODEL: '@cf/qwen/qwen3.8-27b', AI_CROSS_MODEL: '@cf/openai/gpt-oss-120b', AI_CROSS_MODE: 'record', AI_SAMPLES: '1',
-    AI: { run: async (m, b) => { sent[m] = b; return { response: good() }; } } };
+    AI: { run: async (m, b) => { sent[m] = b; return { response: good(), usage: { prompt_tokens: 3000, completion_tokens: 340 } }; } } };
   await aiTask(env, {}, NOW);
+  assert.equal(sent['@cf/qwen/qwen3.8-27b'].max_tokens, 1200); assert.equal(sent['@cf/openai/gpt-oss-120b'].max_tokens, 3000);
+  assert.match(DB.raw.prepare('SELECT note FROM ai_audit ORDER BY rowid LIMIT 1').get().note, /토큰 3000\+340/);
   assert.deepEqual(sent['@cf/qwen/qwen3.8-27b'].chat_template_kwargs, { enable_thinking: false });
   assert.equal('reasoning_effort' in sent['@cf/qwen/qwen3.8-27b'], false);
   assert.equal(sent['@cf/openai/gpt-oss-120b'].reasoning_effort, 'low');
   assert.equal('chat_template_kwargs' in sent['@cf/openai/gpt-oss-120b'], false);
+});
+
+test('질문 답은 AI_ASK_MODEL로만 묻는다(판단 모델을 바꿔도 안 견준 질문 답은 그대로), 없으면 판단 모델', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/jobs/ask.js', import.meta.url), 'utf8');
+  assert.match(src, /env\.AI_ASK_MODEL \? \[String\(env\.AI_ASK_MODEL\)\] : aiModels\(env\)/);
+  const cfg = (await import('node:fs')).readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  assert.match(cfg, /"AI_ASK_MODEL": "@cf\/openai\/gpt-oss-120b"/);
 });

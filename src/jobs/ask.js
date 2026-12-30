@@ -256,7 +256,8 @@ export async function ask(env, kv, question, now = Math.floor(Date.now() / 1000)
         if (res.ok) { answer = stripThink(textOf(await res.json().catch(() => null))); model = String(env.AI_MODEL); } else note = `HTTP_${res.status}`;
       } catch (e) { note = String(e?.message || e).slice(0, 80); }
     } else {
-      for (const m of aiModels(env)) {
+      // 질문 답은 판단 모델과 따로(2026-12-31 #F-050): qwen으로 바꾼 것은 점수 매기기만 견줬고 질문 답은 안 견줬다 → 전 모델 그대로
+      for (const m of env.AI_ASK_MODEL ? [String(env.AI_ASK_MODEL)] : aiModels(env)) {
         try {
           const out = await withTimeout(env.AI.run(m, { messages, temperature: 0.2, max_tokens: 1500, ...thinkOpts(m) }));
           const t = stripThink(textOf(out));
