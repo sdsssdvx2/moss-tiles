@@ -98,7 +98,7 @@ const won=n=>n==null?'-':Math.round(n).toLocaleString('ko-KR')+'원';
 const pct=(x,d=1)=>x==null||!isFinite(x)?'-':(x>=0?'+':'')+(x*100).toFixed(d)+'%';
 const pabs=(x,d=1)=>x==null?'-':(x*100).toFixed(d)+'%';
 const cls=x=>x>0?'up':x<0?'down':'';
-const day=t=>{if(!t)return'-';const d=new Date(t*1000);return d.toISOString().slice(0,10)};
+const day=t=>{if(!t)return'-';const d=new Date((t+9*3600)*1000);return d.toISOString().slice(0,10)};
 const kst=t=>{if(!t)return'-';const d=new Date((t+9*3600)*1000);return d.toISOString().slice(0,16).replace('T',' ')};
 const STAGE_ORDER={live_candidate:0,paper:1,halted:2,bt_failed:3,backtest:4,benchmark:5,retired:6};
 let DATA=null,TAB='rank';
