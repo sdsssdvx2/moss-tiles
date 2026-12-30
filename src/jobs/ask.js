@@ -4,7 +4,7 @@
 //   - 아무것도 바꾸지 못한다: 주문·설정 변경·전략 선발에 연결된 코드가 없다. 쓰는 것은 하루 사용량 카운터와 감사 기록뿐.
 //   - 투자 조언을 하지 않는다(무엇을 사라/팔라고 하지 않음). 답 끝에 항상 안내 문구를 붙인다.
 import { kvSetStmt } from '../db/store.js';
-import { aiConfigured, aiModels, textOf, AI_SYMBOLS, effortOf, withTimeout } from './ai.js';
+import { aiConfigured, aiModels, textOf, AI_SYMBOLS, thinkOpts, withTimeout } from './ai.js';
 import { criteriaView } from '../core/criteria.js';
 import { membersView } from '../core/members.js';
 import { DISCLAIMER, withNextCheck } from '../core/decision.js';
@@ -256,9 +256,10 @@ export async function ask(env, kv, question, now = Math.floor(Date.now() / 1000)
         if (res.ok) { answer = stripThink(textOf(await res.json().catch(() => null))); model = String(env.AI_MODEL); } else note = `HTTP_${res.status}`;
       } catch (e) { note = String(e?.message || e).slice(0, 80); }
     } else {
-      for (const m of aiModels(env)) {
+      // 질문 답은 판단 모델과 따로(2026-12-31 #F-050): qwen으로 바꾼 것은 점수 매기기만 견줬고 질문 답은 안 견줬다 → 전 모델 그대로
+      for (const m of env.AI_ASK_MODEL ? [String(env.AI_ASK_MODEL)] : aiModels(env)) {
         try {
-          const out = await withTimeout(env.AI.run(m, { messages, temperature: 0.2, max_tokens: 1500, ...effortOf(m) }));
+          const out = await withTimeout(env.AI.run(m, { messages, temperature: 0.2, max_tokens: 1500, ...thinkOpts(m) }));
           const t = stripThink(textOf(out));
           if (t && t.length >= 10) { answer = t; model = m; break; }
           note += `${m.split('/').pop()}:EMPTY; `;

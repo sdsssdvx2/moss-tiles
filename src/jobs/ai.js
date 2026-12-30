@@ -18,6 +18,14 @@ export const AI_SYMBOLS = ['278530', '379800', 'KRW-BTC', 'KRW-ETH'];
 export const DEFAULT_WORKERS_AI_MODELS = ['@cf/openai/gpt-oss-120b'];
 // 생각하는 모델은 Cloudflare 기본값이 '가장 길게'(qwen3.8은 xhigh)라 토큰을 몇 배로 쓴다 → 짧게로 맞춤
 export const effortOf = (model) => (/gpt-oss|qwen3\.8/.test(model) ? { reasoning_effort: 'low' } : {});
+/**
+ * Cloudflare에 실제로 보내는 생각 설정(2026-12-31 #F-050). qwen3.8은 '짧게'로 불러도 생각 글이 1,752~2,776토큰(한 번 635~934뉴런, 36~86초)이라
+ * 아예 끈다 → 333~349토큰, 약 223뉴런, 7~16초. 글 6개의 답이 모두 온전했고, 점수 24개 중 23개가 견줌 때(Groq)와 0.1 안
+ * (하나는 부호가 반대: R5의 379800 +0.2 → -0.2).
+ */
+export const thinkOpts = (model) => (/qwen3\.8/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : effortOf(model));
+/** 답 길이 상한. 생각을 끈 qwen은 약 350토큰이면 끝난다 → 끄기가 안 먹히는 날에도 한 번 약 470뉴런을 넘지 않게(잘리면 깨진 답 = 안전 점수). */
+export const maxTokensOf = (model) => (/qwen3\.8/.test(model) ? 1200 : 3000);
 const AI_CALL_TIMEOUT_MS = 80_000; // 답이 안 오면 회차 전체(뒤의 장부 계산)가 멈추지 않게
 export function withTimeout(p, ms = AI_CALL_TIMEOUT_MS) {
   let h; const t = new Promise((_, no) => { h = setTimeout(() => no(new Error('TIMEOUT')), ms); });
@@ -72,10 +80,10 @@ async function callModel(env, prompt0, fetcher, onlyModel = null, again = true) 
     for (const temperature of again ? [0, 0.3] : [0]) {
       try {
         // reasoning models spend tokens thinking before the answer: generous cap, and low effort where supported
-        const out = await withTimeout(env.AI.run(model, { messages, temperature, max_tokens: 3000, ...effortOf(model) }));
+        const out = await withTimeout(env.AI.run(model, { messages, temperature, max_tokens: maxTokensOf(model), ...thinkOpts(model) }));
         const text = textOf(out);
         const pr = text ? parseAiResponse(text) : null;
-        if (pr && (Object.keys(pr.scores).length || Object.keys(pr.veto).length)) return { model, text, note: notes.join('; ') };
+        if (pr && (Object.keys(pr.scores).length || Object.keys(pr.veto).length)) return { model, text, note: [...notes, out?.usage?.completion_tokens ? `토큰 ${out.usage.prompt_tokens}+${out.usage.completion_tokens}` : ''].filter(Boolean).join('; ') };
         notes.push(`${modelName(model)}:${text ? 'PARSE' : 'EMPTY'}`);
         if (text) bad = text;
         // Empty, malformed or schema-invalid text must also try the next model.

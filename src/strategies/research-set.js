@@ -238,5 +238,7 @@ export const etfTrendAiV1 = withAiScale(etfTrendV1);
 export const cryptoTrendAiV1 = withAiScale(cryptoTrendV1);
 export const etfTrendAiDiscV1 = withAiScale(etfTrendV1, { disc: true });
 export const etfTrendAiNlV1 = withAiScale(etfTrendV1, { nl: true });
+export const etfTrendAiPrevV1 = withAiScale(etfTrendV1, { prev: true });
+export const cryptoTrendAiPrevV1 = withAiScale(cryptoTrendV1, { prev: true });
 
-export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1];
+export const EXTRA_STRATEGIES = [etfTrendV1, etfDipV1, cryptoTrendV1, krxDca, cryptoDca, etfTrendVetoV1, cryptoTrendVetoV1, etfTrendAiV1, cryptoTrendAiV1, etfTrendAiDiscV1, etfTrendAiNlV1, etfTrendAiPrevV1, cryptoTrendAiPrevV1];

@@ -182,14 +182,14 @@ export async function overview(env, now = Math.floor(Date.now() / 1000)) {
     familyToday, // 2026-11-27 #F-016: 가족 장부 규칙의 마지막 종가 기준 판정(조건별 숫자). 실패하면 null
     criteria: (() => { const c = criteriaView(gates); return { version: c.version, hash: c.hash, goal: c.goal, plain: c.plain, history: c.history, log: [...(kv['criteria:log'] || [])].reverse().slice(0, 20) }; })(),
     aiScorecard: kv['ai:scorecard'] ? (({ scored, ...x }) => x)(kv['ai:scorecard']) : null,
-    aiCross: kv['ai:cross'] && kv['ai:cross'].at > now - 2 * 86400 ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at, record: crossRecordOnly(env) } : null,
+    aiCross: kv['ai:cross'] && kv['ai:cross'].at > now - 2 * 86400 && String(env.AI_CROSS_MODEL) !== 'off' ? { n: kv['ai:cross'].n, signAgree: kv['ai:cross'].signAgree, model: kv['ai:cross'].model, at: kv['ai:cross'].at, record: crossRecordOnly(env) } : null,
     aiLast: kv['ai:last'] || null, // 2026-12-29 #F-050: 지금 점수를 낸 모델(못 받았으면 쉬는 중)
     aiModels: Array.isArray(kv['ai:models']) ? kv['ai:models'].slice(-6) : [],
     ask: { ai: aiConfigured(env) },
     decisionLog: (kv['decision:log'] || []).slice(-15).reverse(),
     weeklyScorecard: (kv['paper:weekly'] || []).slice(-6), // 주간 성과표(최근 6주, 화면 표시용)
     aiCompare: aiCompare(strategies, curves, byRun),
-    aiConsistency: kv['ai:consistency'] && kv['ai:consistency'].at > now - 2 * 86400 ? { // 두 번 묻기를 끄면(AI_SAMPLES=1) 옛 숫자를 지금 것처럼 보이지 않게
+    aiConsistency: Number(env.AI_SAMPLES ?? 2) !== 1 && kv['ai:consistency'] && kv['ai:consistency'].at > now - 2 * 86400 ? { // 두 번 묻기를 끄면(AI_SAMPLES=1) 옛 숫자를 지금 것처럼 보이지 않게
       n: kv['ai:consistency'].n, meanAbsDiff: kv['ai:consistency'].meanAbsDiff, signAgree: kv['ai:consistency'].signAgree, vetoAgree: kv['ai:consistency'].vetoAgree, at: kv['ai:consistency'].at } : null,
     leverage: kv['research:leverage'] || null,
     sleeve: { ret: slInit ? slEq / slInit - 1 : null, stopped: kv['sleeve:aggressive:stopped'] || null, ...(gates.live.sleeves?.aggressive || {}) },
@@ -270,6 +270,9 @@ export function maxDrop(points, state) {
 export const AI_GROUPS = [
   { market: 'krx', label: 'ETF (A 규칙 기준)', ids: ['etf_trend_v1', 'etf_trend_ai_v1', 'etf_trend_veto_v1', 'ai_solo_etf_v1'] },
   { market: 'crypto', label: '비트·이더 (C 규칙 기준)', ids: ['crypto_trend_v1', 'crypto_trend_ai_v1', 'crypto_trend_veto_v1', 'ai_solo_crypto_v1'] },
+  // 2026-12-29 #F-050: 따로 묶음 — 위 묶음에 넣으면 '모두 기록이 있는 기간'이 새 장부 시작일로 짧아진다
+  { market: 'krx', label: 'AI 모델 견줌: ETF (같은 뉴스·시세, 지금 모델과 바꾸기 전 모델. 시작한 날이 달라 참고만)', ids: ['etf_trend_ai_v1', 'etf_trend_aiprev_v1'] },
+  { market: 'crypto', label: 'AI 모델 견줌: 비트·이더 (같은 뉴스·시세, 지금 모델과 바꾸기 전 모델. 시작한 날이 달라 참고만)', ids: ['crypto_trend_ai_v1', 'crypto_trend_aiprev_v1'] },
 ];
 export function aiCompare(strategies, curves, byRun) {
   return AI_GROUPS.map((g) => {
